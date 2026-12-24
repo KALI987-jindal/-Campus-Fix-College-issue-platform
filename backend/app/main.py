@@ -11,11 +11,13 @@ from fastapi import FastAPI, UploadFile, File, Depends, HTTPException, Request
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy import or_, text
 from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import (
+    BASE_DIR,
     CSRF_COOKIE_NAME,
     CSRF_HEADER_NAME,
     SESSION_COOKIE_NAME,
@@ -29,6 +31,7 @@ from .config import (
     is_api_docs_enabled,
     is_auto_create_db_schema_enabled,
     is_security_headers_enabled,
+    is_serve_frontend_static_enabled,
     is_sla_monitor_enabled,
     should_apply_hsts,
 )
@@ -569,10 +572,96 @@ def health_check(db: Session = Depends(get_db)):
         "sla_breached_updated_count": 0,
     }
 
+FRONTEND_DIR = (BASE_DIR.parent / "frontend").resolve()
+ALLOWED_FRONTEND_HTML_PAGES = (
+    "index.html",
+    "student-dashboard.html",
+    "teacher-dashboard.html",
+    "admin-dashboard.html",
+    "technician-workboard.html",
+)
+
+
+def _resolve_safe_frontend_file(frontend_dir: Path, filename: str) -> Path:
+    resolved_root = frontend_dir.resolve()
+    candidate = (resolved_root / filename).resolve()
+    if not candidate.is_relative_to(resolved_root) or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return candidate
+
+
+def configure_frontend_static_routes(
+    target_app: FastAPI,
+    *,
+    frontend_dir: Path = FRONTEND_DIR,
+) -> bool:
+    """
+    Mount strictly allowlisted frontend/ assets when SERVE_FRONTEND_STATIC=true.
+    Excludes frontend/tests/ and any arbitrary files outside the explicit allowlist.
+    """
+    if not is_serve_frontend_static_enabled():
+        return False
+
+    resolved_root = frontend_dir.resolve()
+    css_dir = (resolved_root / "css").resolve()
+    js_dir = (resolved_root / "js").resolve()
+    if not resolved_root.is_dir() or not css_dir.is_dir() or not js_dir.is_dir():
+        app_logger.warning(
+            "SERVE_FRONTEND_STATIC=true requested, but expected frontend/ directories were not found."
+        )
+        return False
+
+    existing_names = {getattr(route, "name", None) for route in target_app.routes}
+
+    def _make_html_handler(page_filename: str):
+        def _serve_html():
+            target = _resolve_safe_frontend_file(resolved_root, page_filename)
+            return FileResponse(path=str(target), media_type="text/html")
+
+        return _serve_html
+
+    for page_name in ALLOWED_FRONTEND_HTML_PAGES:
+        route_name = f"frontend_page_{page_name}"
+        if route_name not in existing_names:
+            target_app.add_api_route(
+                f"/{page_name}",
+                _make_html_handler(page_name),
+                methods=["GET"],
+                include_in_schema=False,
+                name=route_name,
+            )
+
+    if "frontend_favicon" not in existing_names:
+        def _serve_favicon():
+            target = _resolve_safe_frontend_file(resolved_root, "favicon.svg")
+            return FileResponse(path=str(target), media_type="image/svg+xml")
+
+        target_app.add_api_route(
+            "/favicon.svg",
+            _serve_favicon,
+            methods=["GET"],
+            include_in_schema=False,
+            name="frontend_favicon",
+        )
+
+    if "frontend_css" not in existing_names:
+        target_app.mount("/css", StaticFiles(directory=str(css_dir)), name="frontend_css")
+    if "frontend_js" not in existing_names:
+        target_app.mount("/js", StaticFiles(directory=str(js_dir)), name="frontend_js")
+
+    return True
+
+
 @app.get("/", tags=["Root"])
 def root():
+    if is_serve_frontend_static_enabled() and FRONTEND_DIR.is_dir():
+        index_path = _resolve_safe_frontend_file(FRONTEND_DIR, "index.html")
+        return FileResponse(path=str(index_path), media_type="text/html")
     return {
         "app": "CampusFix API",
         "docs_url": "/docs",
         "status": "online"
     }
+
+
+configure_frontend_static_routes(app)

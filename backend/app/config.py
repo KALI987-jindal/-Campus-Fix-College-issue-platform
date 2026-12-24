@@ -449,3 +449,12 @@ def get_sla_poll_interval_seconds(default: float = 60.0) -> float:
         return val if val > 0 else default
     except ValueError:
         return default
+
+
+def is_serve_frontend_static_enabled() -> bool:
+    """
+    Serve allowlisted frontend/ HTML, CSS, JS, and favicon assets from FastAPI
+    only when explicitly opted in via SERVE_FRONTEND_STATIC=true (e.g. single-origin
+    Render deployment). Defaults to False so GET / continues returning API status JSON.
+    """
+    return _parse_bool_env("SERVE_FRONTEND_STATIC", False)
