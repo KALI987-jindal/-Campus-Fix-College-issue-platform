@@ -17,10 +17,9 @@ let lastFocusedElement = null;
  */
 function checkTeacherAuthGuard() {
   const user = ApiClient.getUser();
-  const token = ApiClient.getToken();
 
   // If unauthenticated, redirect to index.html
-  if (!user || !token) {
+  if (!user) {
     window.location.href = "index.html";
     return false;
   }
@@ -49,36 +48,102 @@ function checkTeacherAuthGuard() {
   return true;
 }
 
-document.addEventListener("DOMContentLoaded", async () => {
-  // 1. Authenticate & Role Guard
-  if (!checkTeacherAuthGuard()) return;
+let teacherControlsBound = false;
 
-  setupDashboardHeader();
-  setupTeacherIdentity();
+function handleTeacherDelegatedClick(event) {
+  const target = event && event.target;
+  if (!target || typeof target.closest !== "function") return;
 
-  // 2. Load Broadcast Notices & Departments
-  await loadBroadcastNotice();
-  await loadDepartmentsDropdown();
+  const uploadLink = target.closest("[data-protected-upload]");
+  if (uploadLink) {
+    openProtectedUploadImage(event, uploadLink);
+    return;
+  }
 
-  // 3. Load Real Faculty Data from APIs
-  await loadAllDashboardData();
+  const actionEl = target.closest("[data-teacher-action]");
+  if (!actionEl) return;
 
-  // 4. Bind Navigation, Filter & Modal Listeners
-  setupNavigationTabs();
-  setupFilterPills();
-  setupSearchAndFilters();
-  setupModalAccessibility();
+  const action = actionEl.getAttribute("data-teacher-action");
+  const issueId = Number(actionEl.getAttribute("data-issue-id"));
 
-  // 5. Bind Form Submissions
-  const lectureCriticalForm = document.getElementById("lectureCriticalForm");
-  if (lectureCriticalForm) lectureCriticalForm.addEventListener("submit", handleLectureCriticalSubmit);
+  switch (action) {
+    case "dismiss-broadcast": {
+      const banner = document.getElementById("broadcastBanner");
+      if (banner) banner.style.display = "none";
+      break;
+    }
+    case "open-lc-modal":
+      openLectureCriticalModal();
+      break;
+    case "close-lc-modal":
+      closeLectureCriticalModal();
+      break;
+    case "open-fr-modal":
+      openFacultyRoomModal();
+      break;
+    case "close-fr-modal":
+      closeFacultyRoomModal();
+      break;
+    case "close-verify-modal":
+      closeVerifyModal();
+      break;
+    case "submit-teacher-verification":
+      submitTeacherVerification();
+      break;
+    case "close-reopen-modal":
+      closeReopenModal();
+      break;
+    case "open-signoff":
+      if (Number.isInteger(issueId) && issueId > 0) openSignOffModal(issueId);
+      break;
+    case "open-reopen":
+      if (Number.isInteger(issueId) && issueId > 0) openReopenModal(issueId);
+      break;
+    default:
+      break;
+  }
+}
 
-  const facultyRoomForm = document.getElementById("facultyRoomForm");
-  if (facultyRoomForm) facultyRoomForm.addEventListener("submit", handleFacultyRoomSubmit);
+function setupTeacherControls() {
+  if (typeof document === "undefined" || teacherControlsBound) return;
+  teacherControlsBound = true;
+  document.addEventListener("click", handleTeacherDelegatedClick);
+}
 
-  const reopenForm = document.getElementById("reopenForm");
-  if (reopenForm) reopenForm.addEventListener("submit", handleReopenSubmit);
-});
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", async () => {
+    // 1. Authenticate & Role Guard
+    if (!checkTeacherAuthGuard()) return;
+    if (typeof ApiClient.verifySession === "function" && !(await ApiClient.verifySession())) return;
+
+    setupDashboardHeader();
+    setupTeacherIdentity();
+    setupTeacherControls();
+
+    // 2. Load Broadcast Notices & Departments
+    await loadBroadcastNotice();
+    await loadDepartmentsDropdown();
+
+    // 3. Load Real Faculty Data from APIs
+    await loadAllDashboardData();
+
+    // 4. Bind Navigation, Filter & Modal Listeners
+    setupNavigationTabs();
+    setupFilterPills();
+    setupSearchAndFilters();
+    setupModalAccessibility();
+
+    // 5. Bind Form Submissions
+    const lectureCriticalForm = document.getElementById("lectureCriticalForm");
+    if (lectureCriticalForm) lectureCriticalForm.addEventListener("submit", handleLectureCriticalSubmit);
+
+    const facultyRoomForm = document.getElementById("facultyRoomForm");
+    if (facultyRoomForm) facultyRoomForm.addEventListener("submit", handleFacultyRoomSubmit);
+
+    const reopenForm = document.getElementById("reopenForm");
+    if (reopenForm) reopenForm.addEventListener("submit", handleReopenSubmit);
+  });
+}
 
 /**
  * Configure teacher and HOD identity, subtitles, and executive console styling
@@ -122,17 +187,13 @@ function setupTeacherIdentity() {
     const brandSub = document.querySelector(".stitch-brand-subtitle");
     if (brandSub) {
       brandSub.textContent = "HOD Console";
-      brandSub.style.background = "#f5f3ff";
-      brandSub.style.color = "#7c3aed";
-      brandSub.style.borderColor = "#ddd6fe";
+      if (brandSub.classList) brandSub.classList.add("hod-mode-pill");
     }
 
     const termBadge = document.querySelector(".term-badge");
     if (termBadge) {
       termBadge.textContent = "Department Executive Console";
-      termBadge.style.background = "#f5f3ff";
-      termBadge.style.color = "#7c3aed";
-      termBadge.style.borderColor = "#ddd6fe";
+      if (termBadge.classList) termBadge.classList.add("hod-mode-pill");
     }
 
     const welcomeDesc = document.querySelector(".stitch-welcome-desc");
@@ -153,11 +214,11 @@ function setupTeacherIdentity() {
     // Navigation tab labels for HOD
     const tabDash = document.getElementById("tabFacultyDashboard");
     if (tabDash) {
-      tabDash.innerHTML = `<span class="material-symbols-outlined" style="font-size: 18px;">dashboard</span><span>Command Center</span>`;
+      tabDash.innerHTML = `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg><span>Command Center</span>`;
     }
     const tabSignOff = document.getElementById("tabSignOffNav");
     if (tabSignOff) {
-      tabSignOff.innerHTML = `<span class="material-symbols-outlined" style="font-size: 18px;">verified_user</span><span>Pending Approvals</span>`;
+      tabSignOff.innerHTML = `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="m9 12 2 2 4-4"/></svg><span>Pending Approvals</span>`;
     }
   }
 
@@ -183,6 +244,15 @@ async function loadBroadcastNotice() {
       document.getElementById("broadcastTitle").textContent = latest.title;
       document.getElementById("broadcastMsg").textContent = latest.message;
       banner.style.display = "flex";
+      const notifList = document.getElementById("notifPopoverList");
+      if (notifList) {
+        notifList.innerHTML = notices.slice(0, 4).map((n) => `
+          <div class="notif-item">
+            <strong>${escapeHtml(n.title || "Campus Notice")}</strong>
+            <span class="notif-item-meta">${escapeHtml(n.message || "")}</span>
+          </div>
+        `).join("");
+      }
     } else if (banner) {
       banner.style.display = "none";
     }
@@ -202,9 +272,12 @@ async function loadDepartmentsDropdown() {
     const depts = await ApiClient.getDepartments();
     selects.forEach(sel => {
       if (!sel) return;
-      sel.innerHTML = depts.map(d => {
-        const isSelected = user && d.id === user.academic_department_id ? "selected" : "";
-        return `<option value="${d.id}" ${isSelected}>${d.name} (${d.code})</option>`;
+      sel.innerHTML = (Array.isArray(depts) ? depts : []).map(d => {
+        const numId = Number(d && d.id);
+        if (!Number.isInteger(numId) || numId <= 0) return "";
+        const safeIdStr = escapeHtml(String(numId));
+        const isSelected = user && numId === Number(user.academic_department_id) ? "selected" : "";
+        return `<option value="${safeIdStr}" ${isSelected}>${escapeHtml(d.name)} (${escapeHtml(d.code)})</option>`;
       }).join("");
     });
   } catch (e) {
@@ -239,13 +312,71 @@ async function loadAllDashboardData() {
     // Render Right Panel Private Faculty Quarters List
     renderPrivateQuartersPanel();
 
+    // Render Live Department Analytics & Escalation Watch
+    renderTeacherAnalytics();
+    if (typeof window !== "undefined" && window.CampusFixCollab && typeof window.CampusFixCollab.refreshNotifications === "function") {
+      window.CampusFixCollab.refreshNotifications(false);
+    }
+
   } catch (err) {
     console.error("Failed to load faculty dashboard data:", err);
     const container = document.getElementById("teacherFeedContainer");
     if (container) {
-      container.innerHTML = `<div class="badge badge-sla-breached" style="padding: 1rem; width: 100%;">Failed to load faculty issues: ${escapeHtml(err.message)}</div>`;
+      container.innerHTML = `<div class="badge badge-sla-breached feed-error-banner">Failed to load faculty issues: ${escapeHtml(err.message)}</div>`;
     }
     showToast("Failed to load dashboard data: " + err.message, "error");
+  }
+}
+
+function renderTeacherAnalytics() {
+  const chartEl = document.getElementById("teacherStatusChart");
+  if (chartEl) {
+    const total = allLoadedIssues.length || 0;
+    const submitted = allLoadedIssues.filter((i) => i.status === "SUBMITTED").length;
+    const inProgress = allLoadedIssues.filter((i) => i.status === "ASSIGNED" || i.status === "IN_PROGRESS").length;
+    const resolved = allLoadedIssues.filter((i) => i.status === "RESOLVED" || i.status === "CLOSED").length;
+    const critical = allLoadedIssues.filter((i) => (i.priority === "LECTURE_CRITICAL" || i.priority === "CRITICAL") && i.status !== "CLOSED").length;
+    const pct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0);
+    const rows = [
+      { label: "Awaiting Dispatch", count: submitted, mod: "chart-progress--blue" },
+      { label: "Assigned / In Progress", count: inProgress, mod: "chart-progress--amber" },
+      { label: "Resolved & Closed", count: resolved, mod: "chart-progress--teal" },
+      { label: "Active Critical / 15m SLA", count: critical, mod: "chart-progress--danger" },
+    ];
+    chartEl.innerHTML = rows.map((r) => `
+      <div class="chart-bar-item">
+        <div class="chart-bar-meta">
+          <span>${escapeHtml(r.label)}</span>
+          <span class="chart-bar-count">${r.count} (${pct(r.count)}%)</span>
+        </div>
+        <progress class="chart-progress ${r.mod}" value="${pct(r.count)}" max="100"></progress>
+      </div>
+    `).join("");
+  }
+
+  const activityEl = document.getElementById("teacherActivityList");
+  if (activityEl) {
+    const user = ApiClient.getUser();
+    const watch = allLoadedIssues
+      .filter((i) => (i.status === "RESOLVED" && canFacultyVerifyIssue(user, i)) || ((i.priority === "LECTURE_CRITICAL" || i.is_sla_breached) && i.status !== "CLOSED"))
+      .slice(0, 4);
+    if (watch.length === 0) {
+      activityEl.innerHTML = `<div class="notif-item">All priority alerts and sign-offs are clear.</div>`;
+    } else {
+      activityEl.innerHTML = watch.map((item) => {
+        const badgeCls = item.status === "RESOLVED" ? "stitch-badge-emerald" : "stitch-badge-danger";
+        const badgeLabel = item.status === "RESOLVED" ? "Sign-Off Ready" : (item.is_sla_breached ? "SLA Overdue" : "15m Priority");
+        return `
+          <div class="activity-item">
+            <div class="activity-main">
+              <div class="activity-title">${escapeHtml(item.title || "Issue Alert")}</div>
+              <div class="activity-meta">${escapeHtml(item.location_room_or_block || "Department")} • ${escapeHtml(item.service_trade || "General")}</div>
+            </div>
+            <span class="stitch-badge ${badgeCls}">${escapeHtml(badgeLabel)}</span>
+          </div>
+        `;
+      }).join("");
+    }
   }
 }
 
@@ -318,8 +449,7 @@ function calculateAndRenderTeacherKPIs() {
   // Pending Sign-Off: strictly issues authorized for this user to verify
   const pendingSignOff = allLoadedIssues.filter(i => {
     if (i.status !== "RESOLVED") return false;
-    if (isAdmin) return true;
-    return (userId && i.reported_by_user_id === userId) || (userDeptId && i.academic_department_id === userDeptId);
+    return canFacultyVerifyIssue(i, user);
   });
 
   const isHOD = user && user.role === "HOD";
@@ -369,7 +499,7 @@ function calculateAndRenderTeacherKPIs() {
       const icon = kpiProgCard.querySelector(".kpi-card-icon");
       if (icon) {
         icon.className = "kpi-card-icon purple";
-        icon.innerHTML = `<span class="material-symbols-outlined" style="font-size: 24px;">verified_user</span>`;
+        icon.innerHTML = `<svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="m9 12 2 2 4-4"/></svg>`;
       }
       const badge = kpiProgCard.querySelector(".kpi-status-tag");
       if (badge) badge.textContent = "Sign-Off";
@@ -412,6 +542,56 @@ function calculateAndRenderTeacherKPIs() {
   }
 }
 
+function canFacultyVerifyIssue(issue, user) {
+  if (!issue || !user) return false;
+  const userRole = String(user.role || "").trim().toUpperCase();
+  const userId = user.user_id !== undefined ? user.user_id : user.id;
+  const userDeptId = user.academic_department_id;
+  if (userRole === "ADMIN" || userRole === "SUPERVISOR") return true;
+  if (userId && issue.reported_by_user_id === userId) return true;
+  if (
+    (userRole === "TEACHER" || userRole === "HOD") &&
+    userDeptId &&
+    issue.academic_department_id === userDeptId
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function renderLectureDisruptionActionHtml(topEmergency, safeEmergencyId, user) {
+  const issueStatus = String(topEmergency && topEmergency.status ? topEmergency.status : "")
+    .trim()
+    .toUpperCase();
+
+  if (issueStatus === "RESOLVED" && canFacultyVerifyIssue(topEmergency, user)) {
+    return `
+      <button type="button" class="btn btn-outline btn-sm u-justify-center" data-teacher-action="open-signoff" data-issue-id="${safeEmergencyId}">
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
+        <span>Approve &amp; Sign Off</span>
+      </button>
+    `;
+  }
+
+  const statusPillMap = {
+    SUBMITTED: { badgeClass: "stitch-badge-amber", label: "Awaiting Technician Dispatch" },
+    ASSIGNED: { badgeClass: "stitch-badge-blue-soft", label: "Technician Assigned" },
+    IN_PROGRESS: { badgeClass: "stitch-badge-blue-soft", label: "Repair In Progress" },
+    REOPENED: { badgeClass: "stitch-badge-danger", label: "Rework Requested" },
+    RESOLVED: { badgeClass: "stitch-badge-surface", label: "Resolved • Awaiting Dept Sign-Off" },
+  };
+  const pill = statusPillMap[issueStatus] || {
+    badgeClass: "stitch-badge-surface",
+    label: `Status: ${issueStatus || "OPEN"}`,
+  };
+
+  return `
+    <span class="stitch-badge ${pill.badgeClass} u-justify-center">
+      <span>${escapeHtml(pill.label)}</span>
+    </span>
+  `;
+}
+
 /**
  * Render Prominent Urgent Lecture Disruption Alert Banner
  */
@@ -433,17 +613,17 @@ function renderLectureDisruptionBanner() {
 
   if (activeLc.length === 0) {
     container.innerHTML = `
-      <div style="background: #ffffff; border: 1px solid #bbf7d0; border-radius: var(--radius-lg); padding: 1rem 1.25rem; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem;">
-        <div style="display: flex; align-items: center; gap: 0.65rem;">
-          <div style="width: 32px; height: 32px; border-radius: 50%; background: #d1fae5; color: #065f46; display: flex; align-items: center; justify-content: center;">
-            <span class="material-symbols-outlined" style="font-size: 20px;">check_circle</span>
+      <div class="emergency-ok-banner">
+        <div class="u-flex u-items-center u-gap-md">
+          <div class="emergency-ok-icon">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
           </div>
           <div>
-            <span style="font-size: 0.92rem; font-weight: 700; color: #065f46; display: block;">All Classroom & Lecture AV Systems Operational</span>
-            <span style="font-size: 0.78rem; color: var(--secondary);">Zero active in-session lecture disruptions logged across department facilities.</span>
+            <span class="emergency-ok-title">All Classroom & Lecture AV Systems Operational</span>
+            <span class="u-text-078 u-text-secondary">Zero active in-session lecture disruptions logged across department facilities.</span>
           </div>
         </div>
-        <span class="stitch-badge" style="background: #d1fae5; color: #065f46; font-size: 0.75rem;">
+        <span class="stitch-badge stitch-badge-emerald-sm">
           Rapid Dispatch Ready (15m SLA)
         </span>
       </div>
@@ -453,37 +633,38 @@ function renderLectureDisruptionBanner() {
 
   // Active Lecture Disruption
   const topEmergency = activeLc[0];
+  const safeEmergencyId = Number.isInteger(Number(topEmergency.id)) && Number(topEmergency.id) > 0 ? Number(topEmergency.id) : 0;
   const assignedTech = topEmergency.assigned_technician_name ? `Technician Assigned: ${topEmergency.assigned_technician_name}` : "Dispatched to Duty Technician";
 
   container.innerHTML = `
     <div class="lc-banner-top">
       <div class="lc-banner-title">
-        <span class="material-symbols-outlined" style="font-size: 22px; color: #fcd34d;">report_problem</span>
+        <svg class="ui-icon ui-icon-lg u-text-amber-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
         <span>Active Lecture Disruption & Academic Priority Incident</span>
       </div>
       <div class="lc-sla-pill">
-        <span class="material-symbols-outlined" style="font-size: 14px;">timer</span>
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="9" y1="2" x2="15" y2="2"/></svg>
         <span>Classroom Emergency Response SLA Target: 15-Minute Rapid AV Dispatch</span>
       </div>
     </div>
 
     <div class="lc-banner-body">
       <div class="lc-banner-details">
-        <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+        <div class="u-flex u-items-center u-gap-sm u-flex-wrap">
           <span class="stitch-badge badge-priority-critical">
-            <span class="live-dot" style="background: #dc2626; box-shadow: 0 0 6px #dc2626;"></span>
+            <span class="live-dot emergency-dot-danger"></span>
             <span>Critical Priority • In-Session Class</span>
           </span>
-          <span class="stitch-badge" style="background: #d8e2ff; color: #004395;">
-            <span class="material-symbols-outlined" style="font-size: 14px;">directions_run</span>
+          <span class="stitch-badge stitch-badge-blue-soft">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>
             <span>${escapeHtml(assignedTech)}</span>
           </span>
-          <span style="font-size: 0.75rem; color: var(--secondary);">Ticket #${topEmergency.id}</span>
+          <span class="u-text-075 u-text-secondary">Ticket #${safeEmergencyId}</span>
         </div>
 
         <div>
           <div class="lc-hall-title">
-            <span class="material-symbols-outlined" style="color: #dc2626;">meeting_room</span>
+            <svg class="ui-icon u-text-danger-hex" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 21h16"/><path d="M6 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16"/><circle cx="14" cy="12" r="1"/></svg>
             <span>${escapeHtml(topEmergency.location_room_or_block)}</span>
           </div>
           <p class="lc-hall-desc">
@@ -495,23 +676,20 @@ function renderLectureDisruptionBanner() {
           <div class="lc-progress-bar">
             <div class="lc-progress-fill"></div>
           </div>
-          <div style="display: flex; justify-content: space-between; font-size: 0.72rem; color: var(--secondary); margin-top: 4px;">
-            <span>Reported: ${new Date(topEmergency.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
-            <span style="color: #dc2626; font-weight: 700;">Status: ${topEmergency.status}</span>
+          <div class="emergency-meta-row">
+            <span>Reported: ${escapeHtml(new Date(topEmergency.created_at).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}))}</span>
+            <span class="u-text-danger-hex-bold">Status: ${escapeHtml(topEmergency.status)}</span>
             <span>Target: 15 Mins</span>
           </div>
         </div>
       </div>
 
       <div class="lc-banner-actions">
-        <a href="tel:4410" class="btn btn-primary" style="background: #0058be; justify-content: center; font-size: 0.85rem; padding: 0.6rem 1rem;">
-          <span class="material-symbols-outlined" style="font-size: 18px;">phone_in_talk</span>
+        <a href="tel:4410" class="btn btn-primary emergency-call-primary">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7A2 2 0 0 1 22 16.9z"/></svg>
           <span>Call AV Desk (Ext. 4410)</span>
         </a>
-        <button type="button" class="btn btn-outline btn-sm" onclick="openSignOffModal(${topEmergency.id})" style="justify-content: center;">
-          <span class="material-symbols-outlined" style="font-size: 16px;">check_circle</span>
-          <span>Mark Resolved</span>
-        </button>
+        ${renderLectureDisruptionActionHtml(topEmergency, safeEmergencyId, user)}
       </div>
     </div>
   `;
@@ -541,7 +719,9 @@ function renderHODConsoleIfApplicable() {
   const deptActive = deptIssues.filter(i => i.status !== "CLOSED");
   const deptResolved = deptIssues.filter(i => i.status === "RESOLVED" || i.status === "CLOSED").length;
   const deptRate = deptIssues.length > 0 ? `${Math.round((deptResolved / deptIssues.length) * 1000) / 10}%` : "N/A";
-  const pendingApprovals = allLoadedIssues.filter(i => i.status === "RESOLVED" && (i.reported_by_user_id === user.user_id || (deptId && i.academic_department_id === deptId)));
+  const pendingApprovals = allLoadedIssues.filter(
+    i => i.status === "RESOLVED" && canFacultyVerifyIssue(i, user)
+  );
   const activeLc = deptIssues.filter(i => i.priority === "LECTURE_CRITICAL" && i.status !== "CLOSED");
 
   // Facility distribution
@@ -550,81 +730,79 @@ function renderHODConsoleIfApplicable() {
 
   container.style.display = "block";
   container.innerHTML = `
-    <div style="background: #ffffff; border: 1px solid #ddd6fe; border-radius: var(--radius-lg); padding: 1.6rem 1.75rem; box-shadow: var(--shadow-sm); border-top: 4px solid #7c3aed;">
-      <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.25rem; border-bottom: 1px solid var(--border); padding-bottom: 1.15rem; margin-bottom: 1.35rem;">
-        <div style="display: flex; align-items: center; gap: 0.85rem;">
-          <div style="width: 46px; height: 46px; border-radius: var(--radius-md); background: #f5f3ff; color: #7c3aed; display: flex; align-items: center; justify-content: center; flex-shrink: 0;">
-            <span class="material-symbols-outlined" style="font-size: 26px;">analytics</span>
+    <div class="hod-console-card">
+      <div class="hod-console-header">
+        <div class="u-flex u-items-center u-gap-085">
+          <div class="hod-console-icon">
+            <svg class="ui-icon icon-26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
           </div>
           <div>
-            <div style="display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;">
-              <h2 style="font-size: 1.25rem; font-weight: 800; color: var(--navy-900, #0f172a); margin: 0; line-height: 1.25;">
+            <div class="u-flex u-items-center u-gap-06 u-flex-wrap">
+              <h2 class="hod-console-title">
                 ${escapeHtml(deptName)} • HOD Department Command &amp; Oversight
               </h2>
-              <span class="stitch-badge" style="background: #f5f3ff; color: #7c3aed; font-weight: 700;">Executive Authority</span>
+              <span class="stitch-badge stitch-badge-purple">Executive Authority</span>
             </div>
-            <p style="font-size: 0.85rem; color: var(--secondary); margin: 0.35rem 0 0 0; line-height: 1.4;">
+            <p class="hod-console-subtitle">
               Real-time departmental governance, laboratory infrastructure health, faculty accountability, and pending repair sign-offs.
             </p>
           </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-          <button class="btn btn-sm btn-outline" onclick="openLectureCriticalModal()" style="border-color: #fca5a5; color: #b91c1c; font-weight: 700; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.9rem;" type="button">
-            <span class="material-symbols-outlined" style="font-size: 16px;">emergency</span>
+        <div class="u-flex u-items-center u-gap-lg u-flex-wrap">
+          <button class="btn btn-sm btn-outline hod-escalate-btn" data-teacher-action="open-lc-modal" type="button">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             <span>Escalate Disruption</span>
           </button>
-          <a href="#verificationSection" class="btn btn-sm btn-primary" style="background: #7c3aed; border-color: #6d28d9; font-weight: 700; text-decoration: none; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.5rem 0.9rem;">
-            <span class="material-symbols-outlined" style="font-size: 16px;">verified_user</span>
+          <a href="#verificationSection" class="btn btn-sm btn-primary hod-review-link">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="m9 12 2 2 4-4"/></svg>
             <span>Review Sign-Offs (${pendingApprovals.length})</span>
           </a>
         </div>
       </div>
 
       <!-- 3-Column Executive Insight Cards -->
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem;">
+      <div class="hod-metrics-grid">
         <!-- Card 1: Department SLA & Resolution Rate -->
-        <div style="background: var(--surface-low, #f8fafc); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.2rem 1.3rem;">
-          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem;">
-            <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--secondary); letter-spacing: 0.04em;">Resolution Efficiency</span>
-            <span style="font-size: 0.78rem; font-weight: 700; color: ${deptRate !== 'N/A' && parseFloat(deptRate) >= 70 ? 'var(--success)' : 'var(--accent-blue)'};">${deptRate}</span>
+        <div class="hod-metric-card">
+          <div class="u-flex u-justify-between u-items-center u-mb-065">
+            <span class="hod-metric-label">Resolution Efficiency</span>
+            <span class="u-text-078-bold ${deptRate !== 'N/A' && parseFloat(deptRate) >= 70 ? 'u-text-success' : 'u-text-accent-blue'}">${deptRate}</span>
           </div>
-          <div style="font-size: 1.5rem; font-weight: 800; color: var(--text-main); margin-bottom: 0.35rem; line-height: 1.2;">
-            ${deptIssues.length > 0 ? `${deptResolved} / ${deptIssues.length} <span style="font-size: 0.85rem; font-weight: 600; color: var(--secondary);">Resolved</span>` : '<span style="font-size: 1.1rem; font-weight: 700; color: var(--secondary);">No Grievances</span>'}
+          <div class="hod-metric-value">
+            ${deptIssues.length > 0 ? `${deptResolved} / ${deptIssues.length} <span class="hod-metric-sub">Resolved</span>` : '<span class="hod-metric-empty">No Grievances</span>'}
           </div>
-          <div style="width: 100%; height: 6px; background: #e2e8f0; border-radius: 9999px; overflow: hidden; margin-top: 0.65rem;">
-            <div style="width: ${deptRate !== 'N/A' ? deptRate : '0%'}; height: 100%; background: #7c3aed; border-radius: 9999px;"></div>
-          </div>
-          <span style="font-size: 0.75rem; color: var(--secondary); display: block; margin-top: 0.5rem; line-height: 1.35;">
+          <progress class="hod-progress" value="${deptRate !== 'N/A' ? Math.min(Math.max(parseFloat(deptRate) || 0, 0), 100) : 0}" max="100" aria-label="Department resolution efficiency"></progress>
+          <span class="hod-metric-caption">
             ${deptIssues.length === 0 ? 'No recorded departmental tickets' : `${deptOpen.length} open tickets in field • ${pendingApprovals.length} awaiting verification (${deptActive.length} active lifecycle)`}
           </span>
         </div>
 
         <!-- Card 2: Faculty & Lab Accountability -->
-        <div style="background: var(--surface-low, #f8fafc); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.2rem 1.3rem;">
-          <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--secondary); letter-spacing: 0.04em; display: block; margin-bottom: 0.65rem;">Faculty &amp; Facility Breakdown</span>
-          <div style="display: flex; flex-direction: column; gap: 0.45rem; font-size: 0.85rem;">
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="color: var(--secondary);">Classrooms &amp; Labs:</span>
-              <span style="font-weight: 700; color: var(--text-main);">${classrooms.length}</span>
+        <div class="hod-metric-card">
+          <span class="hod-metric-label hod-metric-label--block">Faculty &amp; Facility Breakdown</span>
+          <div class="hod-breakdown-list">
+            <div class="u-flex u-justify-between u-items-center">
+              <span class="u-text-secondary">Classrooms &amp; Labs:</span>
+              <span class="u-font-bold u-text-main">${classrooms.length}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="color: var(--secondary);">Private Faculty Suites:</span>
-              <span style="font-weight: 700; color: var(--text-main);">${facultyQuarters.length}</span>
+            <div class="u-flex u-justify-between u-items-center">
+              <span class="u-text-secondary">Private Faculty Suites:</span>
+              <span class="u-font-bold u-text-main">${facultyQuarters.length}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; align-items: center;">
-              <span style="color: var(--secondary);">Disruption Emergencies:</span>
-              <span style="font-weight: 700; color: ${activeLc.length > 0 ? 'var(--danger)' : 'var(--success)'};">${activeLc.length}</span>
+            <div class="u-flex u-justify-between u-items-center">
+              <span class="u-text-secondary">Disruption Emergencies:</span>
+              <span class="u-font-bold ${activeLc.length > 0 ? 'u-text-danger' : 'u-text-success'}">${activeLc.length}</span>
             </div>
           </div>
         </div>
 
         <!-- Card 3: Pending Sign-Off Pipeline -->
-        <div style="background: var(--surface-low, #f8fafc); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 1.2rem 1.3rem;">
-          <span style="font-size: 0.78rem; font-weight: 700; text-transform: uppercase; color: var(--secondary); letter-spacing: 0.04em; display: block; margin-bottom: 0.65rem;">Sign-Off &amp; Audit Status</span>
-          <div style="font-size: 1.5rem; font-weight: 800; color: ${pendingApprovals.length > 0 ? '#b45309' : 'var(--success)'}; margin-bottom: 0.35rem; line-height: 1.2;">
-            ${pendingApprovals.length} <span style="font-size: 0.85rem; font-weight: 600; color: var(--secondary);">Awaiting Sign-Off</span>
+        <div class="hod-metric-card">
+          <span class="hod-metric-label hod-metric-label--block">Sign-Off &amp; Audit Status</span>
+          <div class="hod-metric-value ${pendingApprovals.length > 0 ? 'u-text-amber-brown' : 'u-text-success'}">
+            ${pendingApprovals.length} <span class="hod-metric-sub">Awaiting Sign-Off</span>
           </div>
-          <p style="font-size: 0.78rem; color: var(--secondary); margin: 0; line-height: 1.4;">
+          <p class="u-text-078 u-text-secondary u-m-0 u-leading-snug">
             ${pendingApprovals.length > 0 ? 'Technicians have uploaded proof photos. Faculty or HOD verification is required to officially close.' : 'All completed departmental repairs are verified and closed.'}
           </p>
         </div>
@@ -691,10 +869,10 @@ function renderTeacherQueue() {
 
   if (filtered.length === 0) {
     container.innerHTML = `
-      <div class="empty-state" style="background: #ffffff; border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: 2.5rem 1rem;">
+      <div class="empty-state feed-empty-box">
         <div class="empty-state-icon">✅</div>
-        <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--primary); margin-bottom: 0.25rem;">No Active Issues</h3>
-        <p style="font-size: 0.85rem; color: var(--secondary); margin: 0;">Everything in this category is currently operating properly.</p>
+        <h3 class="feed-empty-title">No Active Issues</h3>
+        <p class="feed-empty-desc">Everything in this category is currently operating properly.</p>
       </div>
     `;
     return;
@@ -704,17 +882,66 @@ function renderTeacherQueue() {
 }
 
 /**
+ * Validate uploaded image path strictly against the backend /uploads/ contract.
+ */
+function sanitizeUploadImageUrl(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (/^\/uploads\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return "";
+}
+
+function resolveApiAssetUrl(safePath) {
+  if (!safePath) return "";
+  if (typeof ApiClient !== "undefined" && typeof ApiClient.resolveAssetUrl === "function") {
+    return ApiClient.resolveAssetUrl(safePath);
+  }
+  const loc = typeof window !== "undefined" && window.location ? window.location : null;
+  const origin = loc && loc.protocol === "https:" && loc.origin ? loc.origin.replace(/\/+$/, "") : "http://127.0.0.1:8000";
+  return `${origin}${safePath}`;
+}
+
+const pendingProtectedImagePaths = new Set();
+
+function openProtectedUploadImage(event, anchorEl) {
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
+  const path = anchorEl && typeof anchorEl.getAttribute === "function"
+    ? anchorEl.getAttribute("data-protected-upload")
+    : "";
+  if (!path || typeof ApiClient === "undefined" || typeof ApiClient.openProtectedImage !== "function") {
+    return Promise.resolve(false);
+  }
+  if (pendingProtectedImagePaths.has(path)) {
+    return Promise.resolve(false);
+  }
+  pendingProtectedImagePaths.add(path);
+  return ApiClient.openProtectedImage(event, path)
+    .then(() => true)
+    .catch((err) => {
+      const userMessage = typeof ApiClient.getProtectedImageErrorMessage === "function"
+        ? ApiClient.getProtectedImageErrorMessage(err)
+        : "Unable to load the proof image right now. Please try again later.";
+      showToast(userMessage, "error", 4500, `protected-image:${userMessage}`);
+      console.error("Failed to open protected proof image:", err);
+      return false;
+    })
+    .finally(() => {
+      pendingProtectedImagePaths.delete(path);
+    });
+}
+
+/**
  * Render a Single Faculty Issue Card
  */
 function renderFacultyCard(issue) {
   const user = ApiClient.getUser();
-  const userId = user ? user.user_id : null;
-  const userDeptId = user ? user.academic_department_id : null;
-  const isAdmin = user && user.role === "ADMIN";
+  const safeId = Number.isInteger(Number(issue.id)) && Number(issue.id) > 0 ? Number(issue.id) : 0;
 
-  const isReporter = userId && issue.reported_by_user_id === userId;
-  const isDeptFaculty = user && (user.role === "TEACHER" || user.role === "HOD") && issue.academic_department_id === userDeptId;
-  const canVerify = isReporter || isDeptFaculty || isAdmin;
+  const canVerify = canFacultyVerifyIssue(issue, user);
 
   const isFacultyRoom = issue.scope === "FACULTY_ROOM";
   const isLectureCritical = issue.priority === "LECTURE_CRITICAL";
@@ -760,28 +987,39 @@ function renderFacultyCard(issue) {
   // Scope Badge
   const scopeBadgeHtml = isFacultyRoom
     ? `<span class="stitch-badge badge-faculty-private">🔒 Staff Room (Private)</span>`
-    : `<span class="stitch-badge" style="background: #f1f5f9; color: #475569;">🏢 ${escapeHtml(issue.academic_department_name || "Department")}</span>`;
+    : `<span class="stitch-badge stitch-badge-dept">🏢 ${escapeHtml(issue.academic_department_name || "Department")}</span>`;
 
   // Free Slot Banner if present
   let slotHtml = "";
   if (issue.teacher_availability_slot) {
     slotHtml = `
       <div class="teacher-slot-box">
-        <span class="material-symbols-outlined" style="font-size: 16px;">schedule</span>
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
         <span><strong>Teacher Access Window:</strong> ${escapeHtml(issue.teacher_availability_slot)}</span>
       </div>
     `;
   }
 
-  // Fix Proof Preview
+  // Fix Proof Preview (validate URL strictly & escape resolution_note)
   let proofHtml = "";
-  if (issue.resolution_proof_url) {
+  const safeProofUrl = sanitizeUploadImageUrl(issue.resolution_proof_url);
+  if (safeProofUrl) {
+    const safeHref = escapeHtml(resolveApiAssetUrl(safeProofUrl));
     proofHtml = `
       <div class="stitch-proof-box">
-        <span class="material-symbols-outlined" style="font-size: 20px;">photo_camera</span>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span>
           <strong>Fix Proof:</strong> ${escapeHtml(issue.resolution_note || "Repair completed.")}
-          <a href="http://127.0.0.1:8000${issue.resolution_proof_url}" target="_blank" style="color: #15803d; font-weight: 700; text-decoration: underline; margin-left: 4px;">View Full Image</a>
+          <a class="proof-link-verified" href="${safeHref}" target="_blank" rel="noopener noreferrer" data-protected-upload="${escapeHtml(safeProofUrl)}">View Full Image</a>
+        </span>
+      </div>
+    `;
+  } else if (issue.resolution_proof_url) {
+    proofHtml = `
+      <div class="stitch-proof-box">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>
+          <strong>Fix Proof:</strong> ${escapeHtml(issue.resolution_note || "Repair completed.")}
         </span>
       </div>
     `;
@@ -791,16 +1029,16 @@ function renderFacultyCard(issue) {
   let signoffHtml = "";
   if (issue.status === "RESOLVED" && canVerify) {
     signoffHtml = `
-      <div class="stitch-verify-action-box" style="background: #ecfdf5; border-color: #a7f3d0;">
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <span class="material-symbols-outlined" style="font-size: 20px; color: #065f46;">verified_user</span>
-          <span style="font-size: 0.85rem; font-weight: 600; color: #065f46;">Technician completed repair. Sign off on work order:</span>
+      <div class="stitch-verify-action-box verify-box-emerald">
+        <div class="u-flex u-items-center u-gap-sm">
+          <svg class="ui-icon u-text-emerald" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span class="verify-box-emerald-text">Technician completed repair. Sign off on work order:</span>
         </div>
-        <div style="display: flex; gap: 0.5rem;">
-          <button class="btn btn-sm btn-success" type="button" onclick="openSignOffModal(${issue.id})">
+        <div class="u-flex u-gap-sm">
+          <button class="btn btn-sm btn-success" type="button" data-teacher-action="open-signoff" data-issue-id="${safeId}">
             Approve & Close (5★)
           </button>
-          <button class="btn btn-sm btn-danger" type="button" onclick="openReopenModal(${issue.id})">
+          <button class="btn btn-sm btn-danger" type="button" data-teacher-action="open-reopen" data-issue-id="${safeId}">
             Reject & Reopen
           </button>
         </div>
@@ -809,24 +1047,24 @@ function renderFacultyCard(issue) {
   }
 
   const createdDate = issue.created_at ? new Date(issue.created_at).toLocaleDateString() : "Recent";
-  const ticketIdStr = `#TICKET-${issue.id}`;
+  const ticketIdStr = `#TICKET-${safeId}`;
 
   return `
-    <article class="${cardClasses}" id="issue-card-${issue.id}">
+    <article class="${cardClasses}" id="issue-card-${safeId}">
       <div class="stitch-card-top-row">
         <div class="stitch-badges-cluster">
-          <span class="stitch-badge ${priorityClass}">${priorityLabel}</span>
-          <span class="stitch-badge ${statusClass}">${statusLabel}</span>
+          <span class="stitch-badge ${priorityClass}">${escapeHtml(priorityLabel)}</span>
+          <span class="stitch-badge ${statusClass}">${escapeHtml(statusLabel)}</span>
           ${scopeBadgeHtml}
-          <span class="stitch-ticket-number">${ticketIdStr}</span>
+          <span class="stitch-ticket-number">${escapeHtml(ticketIdStr)}</span>
         </div>
-        <span class="stitch-card-time">${createdDate}</span>
+        <span class="stitch-card-time">${escapeHtml(createdDate)}</span>
       </div>
 
       <div>
         <h3 class="stitch-card-title">${escapeHtml(issue.title)}</h3>
-        <div class="stitch-card-location" style="margin-top: 4px;">
-          <span class="material-symbols-outlined">location_on</span>
+        <div class="stitch-card-location u-mt-4px">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 12-9 12S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           <span>${escapeHtml(issue.location_room_or_block)}</span>
         </div>
       </div>
@@ -839,18 +1077,25 @@ function renderFacultyCard(issue) {
 
       <div class="stitch-card-meta">
         <span class="stitch-meta-chip">
-          <span class="material-symbols-outlined" style="font-size: 15px;">build</span>
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
           <span>Trade: ${escapeHtml(issue.service_trade || "General")}</span>
         </span>
         <span class="stitch-meta-chip">
-          <span class="material-symbols-outlined" style="font-size: 15px;">person</span>
-          <span>Reported By: ${escapeHtml(issue.reported_by_name || "Faculty")} (${issue.reported_by_role || "TEACHER"})</span>
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          <span>Reported By: ${escapeHtml(issue.reported_by_name || "Faculty")} (${escapeHtml(issue.reported_by_role || "TEACHER")})</span>
         </span>
         ${issue.assigned_technician_name ? `
-          <span class="stitch-meta-chip" style="color: var(--accent-blue); font-weight: 600;">
-            <span class="material-symbols-outlined" style="font-size: 15px;">engineering</span>
+          <span class="stitch-meta-chip u-text-accent-blue-semibold">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>
             <span>Tech: ${escapeHtml(issue.assigned_technician_name)}</span>
           </span>` : ""}
+      </div>
+
+      <div class="stitch-card-footer">
+        <button class="comments-trigger-btn" type="button" data-collab-action="open-discussion" data-issue-id="${safeId}">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Comments (<span data-comment-count-for="${safeId}">${Array.isArray(issue.comments) ? issue.comments.length : 0}</span>)</span>
+        </button>
       </div>
     </article>
   `;
@@ -865,70 +1110,73 @@ function renderSignOffSection() {
   if (!container) return;
 
   const user = ApiClient.getUser();
-  const userId = user ? user.user_id : null;
-  const userDeptId = user ? user.academic_department_id : null;
-  const isAdmin = user && user.role === "ADMIN";
 
   const resolvedIssues = allLoadedIssues.filter(i => {
     if (i.status !== "RESOLVED") return false;
-    if (isAdmin) return true;
-    return (userId && i.reported_by_user_id === userId) || (userDeptId && i.academic_department_id === userDeptId);
+    return canFacultyVerifyIssue(i, user);
   });
 
   if (resolvedIssues.length === 0) {
     container.innerHTML = `
-      <div style="background: var(--surface-low); border-radius: var(--radius-md); padding: 1.5rem; text-align: center; color: var(--secondary); font-size: 0.85rem;">
-        <span class="material-symbols-outlined" style="font-size: 28px; color: #10b981; display: block; margin-bottom: 0.25rem;">task_alt</span>
+      <div class="signoff-empty-box">
+        <svg class="ui-icon signoff-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
         <span>Zero work orders awaiting faculty sign-off. All classroom repairs are up to date.</span>
       </div>
     `;
     return;
   }
 
-  container.innerHTML = resolvedIssues.map(issue => `
-    <div class="stitch-signoff-card" id="signoff-card-${issue.id}">
-      <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; flex-wrap: wrap;">
+  container.innerHTML = resolvedIssues.map(issue => {
+    const safeId = Number.isInteger(Number(issue.id)) && Number(issue.id) > 0 ? Number(issue.id) : 0;
+    const safeProofUrl = sanitizeUploadImageUrl(issue.resolution_proof_url);
+    const proofLinkHtml = safeProofUrl
+      ? `<a class="proof-link-accent" href="${escapeHtml(resolveApiAssetUrl(safeProofUrl))}" target="_blank" rel="noopener noreferrer" data-protected-upload="${escapeHtml(safeProofUrl)}">Inspect Photo</a>`
+      : "";
+    return `
+    <div class="stitch-signoff-card" id="signoff-card-${safeId}">
+      <div class="u-flex u-justify-between u-items-start u-flex-wrap u-gap-sm">
         <div>
-          <span class="stitch-badge" style="background: #d1fae5; color: #065f46; font-weight: 700;">
+          <span class="stitch-badge stitch-badge-emerald-bold">
             Work Order Awaiting Faculty Sign-Off
           </span>
-          <h4 style="font-family: var(--font-sans); font-size: 1.05rem; font-weight: 700; color: var(--primary); margin: 0.35rem 0 0.15rem 0;">
-            #${issue.id}: ${escapeHtml(issue.title)}
+          <h4 class="signoff-card-title">
+            #${safeId}: ${escapeHtml(issue.title)}
           </h4>
-          <span style="font-size: 0.8rem; color: var(--secondary);">
+          <span class="u-text-080 u-text-secondary">
             📍 ${escapeHtml(issue.location_room_or_block)} • Reported By: ${escapeHtml(issue.reported_by_name)}
           </span>
         </div>
-        <span class="stitch-badge" style="background: var(--surface-container); color: var(--text-main);">SLA Completed</span>
+        <span class="stitch-badge stitch-badge-surface">SLA Completed</span>
       </div>
 
       <div class="signoff-proof-preview">
         <div class="signoff-proof-thumb">
-          <span class="material-symbols-outlined" style="font-size: 24px;">photo_camera</span>
+          <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         </div>
-        <div style="flex: 1;">
-          <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary); display: block;">
+        <div class="u-flex-1">
+          <span class="signoff-proof-title">
             Technician Resolution Proof
           </span>
-          <p style="font-size: 0.8rem; color: var(--secondary); margin: 2px 0 0 0;">
+          <p class="modal-subtitle">
             ${escapeHtml(issue.resolution_note || "Work order marked completed.")}
-            ${issue.resolution_proof_url ? `<a href="http://127.0.0.1:8000${issue.resolution_proof_url}" target="_blank" style="color: var(--accent-blue); text-decoration: underline; margin-left: 4px;">Inspect Photo</a>` : ""}
+            ${proofLinkHtml}
           </p>
         </div>
       </div>
 
-      <div style="display: flex; justify-content: flex-end; gap: 0.65rem; padding-top: 0.35rem;">
-        <button class="btn btn-outline btn-sm" type="button" onclick="openReopenModal(${issue.id})" style="color: #b91c1c;">
-          <span class="material-symbols-outlined" style="font-size: 16px;">close</span>
+      <div class="signoff-actions-row">
+        <button class="btn btn-outline btn-sm u-text-danger-dark" type="button" data-teacher-action="open-reopen" data-issue-id="${safeId}">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           <span>Request Rework / Reopen</span>
         </button>
-        <button class="btn btn-success btn-sm" type="button" onclick="openSignOffModal(${issue.id})">
-          <span class="material-symbols-outlined" style="font-size: 16px;">thumb_up</span>
+        <button class="btn btn-success btn-sm" type="button" data-teacher-action="open-signoff" data-issue-id="${safeId}">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
           <span>Approve & Close Ticket</span>
         </button>
       </div>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 /**
@@ -946,28 +1194,32 @@ function renderPrivateQuartersPanel() {
   const facultyRoomIssues = allLoadedIssues.filter(i => {
     if (i.scope !== "FACULTY_ROOM") return false;
     if (isAdmin) return true;
-    return !userDeptId || i.academic_department_id === userDeptId;
+    return Boolean(userDeptId && i.academic_department_id === userDeptId);
   });
 
   if (facultyRoomIssues.length === 0) {
     container.innerHTML = `
-      <div style="background: var(--surface-low); border-radius: var(--radius-md); padding: 1rem; text-align: center; color: var(--secondary); font-size: 0.8rem;">
+      <div class="quarters-empty-box">
         No active private faculty room tickets logged.
       </div>
     `;
     return;
   }
 
-  container.innerHTML = facultyRoomIssues.slice(0, 3).map(iss => `
-    <div style="background: var(--surface-low); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.75rem; display: flex; flex-direction: column; gap: 0.25rem;">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-size: 0.75rem; font-weight: 700; color: var(--secondary);">#TICKET-${iss.id}</span>
-        <span class="stitch-badge badge-status-${iss.status.toLowerCase()}">${iss.status}</span>
+  container.innerHTML = facultyRoomIssues.slice(0, 3).map(iss => {
+    const safeIssId = Number.isInteger(Number(iss.id)) && Number(iss.id) > 0 ? Number(iss.id) : 0;
+    const safeStatusSlug = String(iss.status || "").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+    return `
+    <div class="quarters-item-card">
+      <div class="u-flex u-justify-between u-items-center">
+        <span class="u-text-075 u-font-bold u-text-secondary">#TICKET-${safeIssId}</span>
+        <span class="stitch-badge badge-status-${safeStatusSlug}">${escapeHtml(iss.status)}</span>
       </div>
-      <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary);">${escapeHtml(iss.title)}</span>
-      <span style="font-size: 0.75rem; color: var(--secondary);">📍 ${escapeHtml(iss.location_room_or_block)}</span>
+      <span class="u-text-085 u-font-bold u-text-primary">${escapeHtml(iss.title)}</span>
+      <span class="u-text-075 u-text-secondary">📍 ${escapeHtml(iss.location_room_or_block)}</span>
     </div>
-  `).join("");
+  `;
+  }).join("");
 }
 
 /**
@@ -1003,7 +1255,7 @@ async function handleLectureCriticalSubmit(e) {
     submitBtn.disabled = true;
     submitBtn.dataset.originalHtml = submitBtn.innerHTML;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 16px; animation: spin 1s linear infinite;">sync</span>
+      <svg class="ui-icon icon-spin-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <span>Dispatching 15m Alert...</span>
     `;
   }
@@ -1068,7 +1320,7 @@ async function handleFacultyRoomSubmit(e) {
     submitBtn.disabled = true;
     submitBtn.dataset.originalHtml = submitBtn.innerHTML;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 16px; animation: spin 1s linear infinite;">sync</span>
+      <svg class="ui-icon icon-spin-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <span>Filing Private Ticket...</span>
     `;
   }
@@ -1145,7 +1397,7 @@ async function submitTeacherVerification() {
     submitBtn.disabled = true;
     submitBtn.dataset.originalHtml = submitBtn.innerHTML;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 16px; animation: spin 1s linear infinite;">sync</span>
+      <svg class="ui-icon icon-spin-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <span>Signing Off...</span>
     `;
   }
@@ -1218,7 +1470,7 @@ async function handleReopenSubmit(e) {
     submitBtn.disabled = true;
     submitBtn.dataset.originalHtml = submitBtn.innerHTML;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 16px; animation: spin 1s linear infinite;">sync</span>
+      <svg class="ui-icon icon-spin-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <span>Reopening Ticket...</span>
     `;
   }
@@ -1457,7 +1709,10 @@ function closeFacultyRoomModal() {
 /**
  * Toast & Feedback Banner Utilities
  */
-function showToast(message, type = "success", duration = 4000) {
+function showToast(message, type = "success", duration = 4000, dedupeKey = "") {
+  if (typeof ApiClient !== "undefined" && typeof ApiClient.showToast === "function") {
+    return ApiClient.showToast(message, type, duration, dedupeKey);
+  }
   let container = document.getElementById("toastContainer");
   if (!container) {
     container = document.createElement("div");
@@ -1472,12 +1727,12 @@ function showToast(message, type = "success", duration = 4000) {
   toast.className = `stitch-toast toast-${type}`;
   toast.setAttribute("role", "status");
 
-  let icon = "check_circle";
-  if (type === "error") icon = "error";
-  else if (type === "info") icon = "info";
+  let iconSvg = '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/>';
+  if (type === "error") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
+  else if (type === "info") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
 
   toast.innerHTML = `
-    <span class="material-symbols-outlined stitch-toast-icon">${icon}</span>
+    <svg class="ui-icon stitch-toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconSvg}</svg>
     <div class="stitch-toast-content">${escapeHtml(message)}</div>
     <button class="stitch-toast-close" type="button" aria-label="Dismiss notification">&times;</button>
   `;
@@ -1503,8 +1758,11 @@ function showModalFeedback(elementId, message, type = "error") {
   const el = document.getElementById(elementId);
   if (!el) return;
   el.className = `modal-feedback-banner ${type}`;
+  const iconSvg = type === "error"
+    ? '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>'
+    : '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/>';
   el.innerHTML = `
-    <span class="material-symbols-outlined" style="font-size: 18px;">${type === "error" ? "error" : "check_circle"}</span>
+    <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconSvg}</svg>
     <span>${escapeHtml(message)}</span>
   `;
   el.style.display = "flex";
@@ -1519,7 +1777,7 @@ function clearModalFeedback(elementId) {
 
 // Utility: Escape HTML
 function escapeHtml(text) {
-  if (!text) return "";
+  if (text === null || text === undefined || text === "") return "";
   return String(text)
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -1534,5 +1792,25 @@ function debounce(fn, delay) {
   return function (...args) {
     clearTimeout(timer);
     timer = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    canFacultyVerifyIssue,
+    renderFacultyCard,
+    renderHODConsoleIfApplicable,
+    renderSignOffSection,
+    renderPrivateQuartersPanel,
+    renderLectureDisruptionBanner,
+    loadDepartmentsDropdown,
+    sanitizeUploadImageUrl,
+    openProtectedUploadImage,
+    escapeHtml,
+    setupTeacherControls,
+    handleTeacherDelegatedClick,
+    setLoadedIssuesForTest: (issues) => {
+      allLoadedIssues = Array.isArray(issues) ? issues : [];
+    },
   };
 }

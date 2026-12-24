@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f6fb">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>Student Portal — CampusFix</title>
+  <meta name="campusfix-allowed-roles" content="STUDENT">
+  <script src="js/theme.js"></script>
+  <script src="js/early-guard.js"></script>
   <!-- Google Fonts: Plus Jakarta Sans & Material Symbols Outlined -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,98 +16,165 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/dashboard.css">
+  <link rel="stylesheet" href="css/utilities.css">
 </head>
-<body style="background: var(--bg-main); min-height: 100vh; display: flex; flex-direction: column;">
-
-  <!-- Sticky Top Navigation -->
-  <header class="stitch-navbar">
-    <div class="stitch-nav-inner">
-      <!-- Brand Logo -->
-      <a href="student-dashboard.html" class="stitch-nav-brand">
-        <div class="stitch-brand-icon">
-          <span class="material-symbols-outlined" style="font-size: 22px;">school</span>
-        </div>
-        <div class="stitch-brand-text">
-          <span class="stitch-brand-title">CampusFix</span>
-          <span class="stitch-brand-subtitle">Student Portal</span>
-        </div>
-      </a>
-
-      <!-- Navigation Tabs (Stitch Style) -->
-      <nav class="stitch-nav-links" id="navTabsContainer">
-        <button class="stitch-nav-link active" id="tabAllIssues" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">dashboard</span>
-          <span>Dashboard</span>
-        </button>
-        <button class="stitch-nav-link" id="tabMyDept" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">apartment</span>
-          <span>My Department</span>
-        </button>
-        <button class="stitch-nav-link" id="tabCampusWide" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">public</span>
-          <span>Campus Common</span>
-        </button>
-        <button class="stitch-nav-link" id="tabMyReports" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">person_outline</span>
-          <span>My Complaints</span>
-        </button>
-        <button class="stitch-nav-link" id="tabSuggestions" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">recommend</span>
-          <span>Suggestions</span>
-        </button>
-      </nav>
-
-      <!-- Right Utility Actions -->
-      <div class="stitch-nav-actions">
-        <!-- Help Desk Quick Link -->
-        <a href="tel:5550199" class="stitch-nav-link" style="display: none; @media(min-width: 768px){display: inline-flex;}">
-          <span class="material-symbols-outlined" style="font-size: 18px;">help_center</span>
-          <span>Help Desk</span>
+<body class="app-body">
+  <div class="app-shell">
+    <!-- Deep-Navy Collapsible Sidebar -->
+    <aside class="app-sidebar" aria-label="Student Navigation">
+      <div class="sidebar-brand-row">
+        <a href="student-dashboard.html" class="sidebar-brand-link">
+          <div class="sidebar-brand-mark">
+            <svg class="sidebar-brand-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l8 3.5v5.2c0 4.6-3.2 8.2-8 9.3-4.8-1.1-8-4.7-8-9.3V6.5L12 3z"></path>
+              <path d="M8.5 12.2l2.3 2.3 4.8-5"></path>
+            </svg>
+          </div>
+          <div class="sidebar-brand-copy">
+            <span class="sidebar-brand-name">CampusFix</span>
+            <span class="sidebar-role-chip stitch-brand-subtitle">Student Portal</span>
+          </div>
         </a>
-
-        <!-- Notifications Bell -->
-        <div style="position: relative; display: flex; align-items: center;">
-          <button class="stitch-nav-link" type="button" aria-label="Notifications" style="padding: 0.45rem; border-radius: var(--radius-md);">
-            <span class="material-symbols-outlined" style="font-size: 20px;">notifications</span>
-          </button>
-          <span id="notifBadge" style="position: absolute; top: 0; right: 0; background: var(--danger); color: #fff; font-size: 10px; font-weight: 700; border-radius: 9999px; width: 16px; height: 16px; display: flex; align-items: center; justify-content: center;">•</span>
-        </div>
-
-        <div style="height: 24px; width: 1px; background: var(--border);"></div>
-
-        <!-- Student Profile Pill -->
-        <div class="stitch-nav-user">
-          <div class="stitch-user-info">
-            <span class="stitch-user-name" id="navUserName">Student Name</span>
-            <span class="stitch-user-dept" id="navUserDept">My Department</span>
-            <!-- Hidden role tag kept for backward compatibility -->
-            <span id="navUserRole" style="display: none;">STUDENT</span>
-          </div>
-          <div class="stitch-user-avatar">
-            <span class="material-symbols-outlined" style="font-size: 18px;">person</span>
-          </div>
-        </div>
-
-        <!-- Logout Button -->
-        <button id="logoutBtn" class="btn btn-outline btn-sm" title="Log out of session">
-          <span class="material-symbols-outlined" style="font-size: 16px;">logout</span>
-          <span style="font-size: 0.8rem;">Logout</span>
+        <button class="sidebar-close-btn" type="button" data-sidebar-close aria-label="Close navigation">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-    </div>
-  </header>
 
-  <!-- Main Container -->
-  <main class="container" style="max-width: 1280px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem 1.5rem; flex: 1;">
+      <div class="sidebar-nav-section">
+        <div class="sidebar-section-label">Workspace</div>
+        <nav class="stitch-nav-links" id="navTabsContainer">
+          <button class="stitch-nav-link active" id="tabAllIssues" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>Dashboard</span>
+          </button>
+          <button class="stitch-nav-link" id="tabMyDept" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="9" y2="8.01"/><line x1="15" y1="8" x2="15" y2="8.01"/><line x1="9" y1="12" x2="9" y2="12.01"/><line x1="15" y1="12" x2="15" y2="12.01"/><path d="M10 21v-4h4v4"/></svg>
+            <span>My Department</span>
+          </button>
+          <button class="stitch-nav-link" id="tabCampusWide" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg>
+            <span>Campus Common</span>
+          </button>
+          <button class="stitch-nav-link" id="tabMyReports" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span>My Complaints</span>
+          </button>
+          <button class="stitch-nav-link" id="tabSuggestions" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+            <span>Suggestions</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-nav-section">
+        <div class="sidebar-section-label">Quick Actions</div>
+        <div class="stitch-nav-links">
+          <button class="stitch-nav-link" type="button" data-student-action="open-report-modal">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            <span>Report Issue</span>
+          </button>
+          <a href="tel:5550199" class="stitch-nav-link u-help-desk-link">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Help Desk</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-card">
+          <div class="stitch-user-avatar">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+          </div>
+          <div class="sidebar-user-meta">
+            <span class="sidebar-user-name" id="sidebarUserName">Student</span>
+            <span class="sidebar-user-role" id="sidebarUserRole">STUDENT</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" data-sidebar-close></div>
+
+    <div class="app-main-shell">
+      <header class="app-topbar">
+        <div class="topbar-left">
+          <button class="sidebar-toggle-btn" type="button" data-sidebar-toggle aria-label="Toggle sidebar" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <div class="topbar-breadcrumb">
+            <span>CampusFix</span>
+            <span>/</span>
+            <span class="topbar-breadcrumb-current">Student Portal</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <button class="theme-toggle-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+            <svg class="ui-icon theme-svg-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="ui-icon theme-svg-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg><span class="theme-toggle-icon u-hidden" aria-hidden="true">dark_mode</span><span class="theme-toggle-label" data-theme-label>Dark</span>
+          </button>
+
+          <div class="notif-wrapper">
+            <button class="sidebar-toggle-btn notif-btn" type="button" data-notif-toggle aria-controls="notifPopover" aria-expanded="false" aria-label="Notifications">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </button>
+            <span class="notif-badge notif-badge-count u-hidden" id="notifBadge">0</span>
+            <div class="notif-popover notif-popover-wide" id="notifPopover">
+              <div class="notif-popover-header">
+                <span class="notif-popover-title">Notifications</span>
+                <div class="notif-popover-meta-row">
+                  <span class="chart-card-sub" id="notifUnreadSummary">All caught up</span>
+                  <button type="button" class="notif-mark-all-btn" id="markAllNotificationsBtn" data-collab-action="mark-all-read" disabled>Mark all read</button>
+                </div>
+              </div>
+              <div class="notif-popover-list" id="notifPopoverList">
+                <div class="notif-empty-state">Loading notifications…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="nav-divider"></div>
+
+          <div class="profile-menu-wrapper">
+            <button class="profile-trigger-btn" type="button" data-profile-toggle aria-controls="profileMenuPanel" aria-expanded="false" aria-label="Account menu">
+              <div class="stitch-user-info">
+                <span class="stitch-user-name" id="navUserName">Student Name</span>
+                <span class="stitch-user-dept" id="navUserDept">My Department</span>
+                <span class="u-hidden" id="navUserRole">STUDENT</span>
+              </div>
+              <div class="stitch-user-avatar">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </div>
+            </button>
+            <div class="profile-menu-panel" id="profileMenuPanel">
+              <div class="profile-menu-head">
+                <div class="profile-menu-name" id="profileMenuName">Student</div>
+                <div class="profile-menu-meta" id="profileMenuDept">My Department</div>
+                <span class="profile-menu-role" id="profileMenuRole">STUDENT</span>
+              </div>
+              <button class="profile-menu-action" type="button" data-theme-toggle>
+                <svg class="ui-icon theme-svg-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="ui-icon theme-svg-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg><span class="theme-toggle-icon u-hidden" aria-hidden="true">dark_mode</span>
+                <span data-theme-label>Dark</span>
+                <span>Theme</span>
+              </button>
+            </div>
+          </div>
+
+          <button id="logoutBtn" class="btn btn-outline btn-sm" title="Log out of session">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="u-text-080 logout-label-text">Logout</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="app-content">
 
     <!-- Broadcast Notice Banner (Dynamic via API) -->
-    <div id="broadcastBanner" class="broadcast-banner" style="display: none;">
+    <div id="broadcastBanner" class="broadcast-banner u-hidden">
       <div class="broadcast-icon">📢</div>
-      <div class="broadcast-content" style="flex: 1;">
+      <div class="broadcast-content u-flex-1">
         <h4 id="broadcastTitle">Campus Notice</h4>
         <p id="broadcastMsg">Maintenance announcement description.</p>
       </div>
-      <button onclick="document.getElementById('broadcastBanner').style.display='none'" style="background: transparent; border: none; color: #fff; opacity: 0.7; cursor: pointer; font-size: 1.25rem;">&times;</button>
+      <button class="broadcast-dismiss-btn" type="button" data-student-action="dismiss-broadcast" aria-label="Dismiss announcement">&times;</button>
     </div>
 
     <!-- Welcome & Greeting Section -->
@@ -125,9 +197,9 @@
         </div>
 
         <!-- Action Button Group -->
-        <div style="display: flex; gap: 0.75rem; align-items: center; flex-shrink: 0;">
-          <button class="stitch-btn-primary" id="openModalBtn" onclick="openReportModal()" type="button">
-            <span class="material-symbols-outlined" style="font-size: 20px;">add_circle</span>
+        <div class="u-flex u-gap-lg u-items-center u-flex-shrink-0">
+          <button class="stitch-btn-primary" id="openModalBtn" data-student-action="open-report-modal" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
             <span>+ Report an Issue</span>
           </button>
         </div>
@@ -136,7 +208,7 @@
       <!-- Quick Search & Filter Utility Toolbar -->
       <div class="stitch-search-toolbar">
         <div class="stitch-search-input-wrapper">
-          <span class="material-symbols-outlined stitch-search-icon">search</span>
+          <svg class="ui-icon stitch-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
           <input type="text" id="searchIssuesInput" class="stitch-search-input" placeholder="Search issues, tickets, buildings, labs, or campus facilities...">
         </div>
         <div class="stitch-filter-group">
@@ -156,7 +228,7 @@
           </select>
 
           <button id="resetFiltersBtn" class="stitch-filter-btn" title="Reset Filters" type="button">
-            <span class="material-symbols-outlined" style="font-size: 18px;">tune</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
           </button>
         </div>
       </div>
@@ -165,14 +237,14 @@
     <!-- Metric Summary Cards Grid (Calculated Strictly From Real API Data) -->
     <section class="stitch-kpi-grid">
       <!-- Card 1: My Reported Issues -->
-      <div class="stitch-kpi-card" id="kpiCardMyIssues" style="cursor: pointer;">
+      <div class="stitch-kpi-card u-cursor-pointer" id="kpiCardMyIssues">
         <div class="kpi-card-top">
           <div>
             <div class="kpi-card-label">My Reported Issues</div>
             <div class="kpi-card-number" id="kpiMyIssuesCount">0</div>
           </div>
           <div class="kpi-card-icon navy">
-            <span class="material-symbols-outlined" style="font-size: 24px;">assignment_late</span>
+            <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9z"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
@@ -189,7 +261,7 @@
             <div class="kpi-card-number blue" id="kpiInProgressCount">0</div>
           </div>
           <div class="kpi-card-icon blue">
-            <span class="material-symbols-outlined" style="font-size: 24px;">engineering</span>
+            <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.74 0-1.25.4-1.51 1z"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
@@ -206,7 +278,7 @@
             <div class="kpi-card-number green" id="kpiResolvedCount">0</div>
           </div>
           <div class="kpi-card-icon green">
-            <span class="material-symbols-outlined" style="font-size: 24px;">task_alt</span>
+            <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
@@ -216,19 +288,50 @@
       </div>
 
       <!-- Card 4: My Suggestions -->
-      <div class="stitch-kpi-card" id="kpiCardSuggestions" style="cursor: pointer;">
+      <div class="stitch-kpi-card u-cursor-pointer" id="kpiCardSuggestions">
         <div class="kpi-card-top">
           <div>
             <div class="kpi-card-label">Campus Suggestions</div>
             <div class="kpi-card-number" id="kpiSuggestionsCount">0</div>
           </div>
           <div class="kpi-card-icon purple">
-            <span class="material-symbols-outlined" style="font-size: 24px;">lightbulb</span>
+            <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
           <span id="kpiSuggestionsSubtext">Student Ideas</span>
           <span class="kpi-status-tag active" id="kpiSuggestionsBadge">Senate Feed</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- Live Status Breakdown & Recent Activity -->
+    <section class="analytics-row" id="studentAnalyticsRow" aria-label="Issue Overview">
+      <div class="chart-card">
+        <div class="chart-card-head">
+          <h2 class="chart-card-title">
+            <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="6"/><line x1="18" y1="20" x2="18" y2="10"/></svg>
+            <span>Issue Status Distribution</span>
+          </h2>
+          <span class="chart-card-sub">Visible feed</span>
+        </div>
+        <div class="chart-bar-list" id="studentStatusChart">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line"></div>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-card-head">
+          <h2 class="chart-card-title">
+            <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><polyline points="3 3 3 8 8 8"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span>Recent Updates</span>
+          </h2>
+          <span class="chart-card-sub">Latest activity</span>
+        </div>
+        <div class="activity-list" id="studentActivityList">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line"></div>
         </div>
       </div>
     </section>
@@ -239,7 +342,7 @@
       <div class="stitch-feed-column">
 
         <!-- Unified feed container for backward-compatibility if used -->
-        <div id="issuesFeedContainer" style="display: none;"></div>
+        <div class="u-hidden" id="issuesFeedContainer"></div>
 
         <!-- Section 1: Department Issues Feed -->
         <section id="deptSection" class="stitch-issues-section">
@@ -247,11 +350,11 @@
           <div class="stitch-section-header dept">
             <div class="stitch-section-title-wrap">
               <h2 class="stitch-section-title">
-                <span class="material-symbols-outlined" style="font-size: 20px; color: var(--primary);">apartment</span>
+                <svg class="ui-icon u-text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><line x1="9" y1="8" x2="9" y2="8.01"/><line x1="15" y1="8" x2="15" y2="8.01"/><line x1="9" y1="12" x2="9" y2="12.01"/><line x1="15" y1="12" x2="15" y2="12.01"/><path d="M10 21v-4h4v4"/></svg>
                 <span>Department Grievances: <span id="deptHeaderName">My Department</span></span>
               </h2>
               <p class="stitch-section-desc">
-                Issues reported in your academic department & labs. <em style="opacity: 0.85;">Confidential faculty offices are restricted from public feed.</em>
+                Issues reported in your academic department & labs. <em class="u-opacity-85">Confidential faculty offices are restricted from public feed.</em>
               </p>
             </div>
             <span class="stitch-section-badge" id="deptActiveCountBadge">Loading...</span>
@@ -259,17 +362,17 @@
 
           <!-- Department Issues List -->
           <div id="deptIssuesContainer" class="stitch-issues-list">
-            <div style="text-align: center; padding: 2rem; color: var(--secondary);">Loading department complaints...</div>
+            <div class="u-text-center u-p-2 u-text-secondary">Loading department complaints...</div>
           </div>
         </section>
 
         <!-- Section 2: Campus-Wide Common Shared Amenities Feed -->
-        <section id="campusSection" class="stitch-issues-section" style="margin-top: 1.5rem;">
+        <section id="campusSection" class="stitch-issues-section u-mt-15">
           <!-- Section Header -->
           <div class="stitch-section-header campus">
             <div class="stitch-section-title-wrap">
               <h2 class="stitch-section-title">
-                <span class="material-symbols-outlined" style="font-size: 20px; color: var(--accent-blue);">public</span>
+                <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="3" y1="12" x2="21" y2="12"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18"/></svg>
                 <span>Campus Common Amenities & Shared Zones</span>
               </h2>
               <p class="stitch-section-desc">
@@ -281,16 +384,16 @@
 
           <!-- Campus-Wide Issues List -->
           <div id="campusIssuesContainer" class="stitch-issues-list">
-            <div style="text-align: center; padding: 2rem; color: var(--secondary);">Loading campus-wide issues...</div>
+            <div class="u-text-center u-p-2 u-text-secondary">Loading campus-wide issues...</div>
           </div>
         </section>
 
         <!-- Section 3: My Reported Complaints Feed (Shown when filtered or tab clicked) -->
-        <section id="myReportsSection" class="stitch-issues-section" style="display: none; margin-top: 1.5rem;">
-          <div class="stitch-section-header" style="background: #eef2ff; border: 1px solid #c7d2fe;">
+        <section id="myReportsSection" class="stitch-issues-section u-hidden u-mt-15">
+          <div class="stitch-section-header header-card-indigo">
             <div class="stitch-section-title-wrap">
               <h2 class="stitch-section-title">
-                <span class="material-symbols-outlined" style="font-size: 20px; color: var(--accent-blue);">person_outline</span>
+                <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                 <span>My Reported Complaints</span>
               </h2>
               <p class="stitch-section-desc">
@@ -314,24 +417,24 @@
         <div class="stitch-panel-card" id="suggestionsPanel">
           <div class="panel-header-row">
             <h2 class="panel-title">
-              <span class="material-symbols-outlined" style="font-size: 22px; color: var(--accent-blue);">recommend</span>
+              <svg class="ui-icon ui-icon-lg u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
               <span>Campus Suggestions</span>
             </h2>
             <span class="panel-badge">Senate Feed</span>
           </div>
 
           <div class="panel-info-note">
-            <span class="material-symbols-outlined" style="font-size: 16px; color: var(--accent-blue); flex-shrink: 0; margin-top: 2px;">info</span>
+            <svg class="ui-icon icon-inline-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             <span>Policy & facility upgrade ideas. Reviewed regularly by Student Welfare & University Planning.</span>
           </div>
 
           <!-- Dynamic Suggestions List -->
-          <div id="suggestionsContainer" style="display: flex; flex-direction: column; gap: 0.65rem;">
-            <div style="text-align: center; padding: 1.5rem; color: var(--secondary); font-size: 0.85rem;">Loading campus suggestions...</div>
+          <div class="u-flex-col u-gap-md" id="suggestionsContainer">
+            <div class="u-text-center u-p-15 u-text-secondary u-text-085">Loading campus suggestions...</div>
           </div>
 
-          <button id="openSuggestionBtn" class="stitch-btn-primary" style="background: var(--surface-container); color: var(--primary); justify-content: center; box-shadow: none;" type="button" onclick="openSuggestionModal()">
-            <span class="material-symbols-outlined" style="font-size: 18px;">add_comment</span>
+          <button id="openSuggestionBtn" class="stitch-btn-primary btn-surface-flat" type="button" data-student-action="open-suggestion-modal">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><line x1="12" y1="7" x2="12" y2="13"/><line x1="9" y1="10" x2="15" y2="10"/></svg>
             <span>+ Propose a Campus Suggestion</span>
           </button>
         </div>
@@ -340,12 +443,12 @@
         <div class="stitch-panel-card">
           <div class="panel-header-row">
             <h3 class="panel-title">
-              <span class="material-symbols-outlined" style="font-size: 20px; color: var(--primary);">analytics</span>
+              <svg class="ui-icon u-text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
               <span>Campus Facilities Status</span>
             </h3>
           </div>
 
-          <div style="display: flex; flex-direction: column; gap: 0.25rem;">
+          <div class="u-flex-col u-gap-xs">
             <div class="facility-row">
               <span class="facility-name">Central Wi-Fi (Eduroam)</span>
               <span class="facility-status online">
@@ -372,7 +475,7 @@
             </div>
           </div>
 
-          <div style="font-size: 0.72rem; color: var(--secondary); padding-top: 0.35rem; border-top: 1px solid #f1f5f9;">
+          <div class="card-footer-meta">
             Live telemetry updated by University Estates & Facilities.
           </div>
         </div>
@@ -380,7 +483,7 @@
         <!-- Need Urgent Assistance Card -->
         <div class="emergency-card">
           <div class="emergency-header">
-            <span class="material-symbols-outlined" style="font-size: 22px; color: #fcd34d;">emergency</span>
+            <svg class="ui-icon ui-icon-lg u-text-amber-gold" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
             <h4 class="emergency-title">Need Urgent Assistance?</h4>
           </div>
           <p class="emergency-desc">
@@ -388,10 +491,10 @@
           </p>
           <div class="emergency-btn-row">
             <a href="tel:5550199" class="emergency-call-btn">
-              <span class="material-symbols-outlined" style="font-size: 16px;">call</span>
+              <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.4 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7A2 2 0 0 1 22 16.9z"/></svg>
               <span>Ext. 5500 / Helpdesk</span>
             </a>
-            <span style="font-size: 0.72rem; color: #cbd5e1; font-weight: 600;">24/7 Available</span>
+            <span class="u-text-072 u-text-slate-300 u-font-semibold">24/7 Available</span>
           </div>
         </div>
 
@@ -399,40 +502,42 @@
     </div>
 
   </main>
+    </div>
+  </div>
 
   <!-- Report Issue Modal (Stitch Styled with Real-Time Duplicate Warning) -->
   <div id="reportModal" class="modal-overlay">
-    <div class="modal-box" style="max-width: 620px;">
+    <div class="modal-box modal-box-620">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 0.65rem;">
-          <div style="width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--primary); color: #fff; display: flex; align-items: center; justify-content: center;">
-            <span class="material-symbols-outlined" style="font-size: 20px;">report_problem</span>
+        <div class="u-flex u-items-center u-gap-md">
+          <div class="modal-icon-tile primary">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           </div>
           <div>
-            <h3 class="modal-title" style="margin: 0; font-size: 1.2rem;">Report a Campus Issue</h3>
-            <p style="font-size: 0.8rem; color: var(--secondary); margin: 2px 0 0 0;">
+            <h3 class="modal-title u-m-0 u-text-120">Report a Campus Issue</h3>
+            <p class="modal-subtitle">
               Submit a maintenance request. Assigned technicians receive real-time ticket logs.
             </p>
           </div>
         </div>
-        <button class="close-btn" id="closeModalBtn" onclick="closeReportModal()">&times;</button>
+        <button class="close-btn" id="closeModalBtn" type="button" data-student-action="close-report-modal" aria-label="Close modal">&times;</button>
       </div>
 
       <form id="reportIssueForm">
         <!-- Issue Title -->
         <div class="form-group">
-          <label class="form-label" for="issueTitle">Issue Title <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="issueTitle">Issue Title <span class="u-text-danger">*</span></label>
           <input type="text" id="issueTitle" class="form-control" placeholder="e.g. Broken ceiling lamp in Computer Lab 302" required autocomplete="off">
         </div>
 
         <!-- Real-Time Duplicate Warning Box -->
-        <div id="duplicateWarningBox" class="duplicate-warning-box" style="display: none;">
-          <span class="material-symbols-outlined">warning</span>
-          <div style="flex: 1;">
-            <strong style="display: block; margin-bottom: 2px;">Similar Existing Issue Detected:</strong>
+        <div id="duplicateWarningBox" class="duplicate-warning-box u-hidden">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div class="u-flex-1">
+            <strong class="u-block u-mb-2px">Similar Existing Issue Detected:</strong>
             <span id="duplicateWarningText">An open ticket with similar keywords already exists.</span>
-            <div style="margin-top: 6px;">
-              <button type="button" id="duplicateViewBtn" class="btn btn-sm btn-outline" style="background: #fff; font-size: 0.75rem; padding: 0.2rem 0.5rem;">
+            <div class="u-mt-6px">
+              <button type="button" id="duplicateViewBtn" class="btn btn-sm btn-outline btn-inline-chip">
                 View & Upvote Existing Ticket
               </button>
             </div>
@@ -441,7 +546,7 @@
 
         <!-- Scope & Visibility -->
         <div class="form-group">
-          <label class="form-label" for="issueScope">Scope & Visibility <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="issueScope">Scope & Visibility <span class="u-text-danger">*</span></label>
           <select id="issueScope" class="form-control" required>
             <option value="DEPARTMENT_ONLY">My Department (Only my faculty peers & teachers)</option>
             <option value="CAMPUS_WIDE">Central Campus (Shared Library, Canteen, Buses, Hostels)</option>
@@ -451,16 +556,16 @@
 
         <!-- Department / Faculty -->
         <div class="form-group">
-          <label class="form-label" for="issueDepartment">Department / Faculty <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="issueDepartment">Department / Faculty <span class="u-text-danger">*</span></label>
           <select id="issueDepartment" class="form-control" required>
             <!-- Populated via API -->
           </select>
         </div>
 
         <!-- Category & Priority Row -->
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem;">
+        <div class="u-grid-2 u-gap-lg">
           <div class="form-group">
-            <label class="form-label" for="issueTrade">Trade / Category <span style="color: var(--danger);">*</span></label>
+            <label class="form-label" for="issueTrade">Trade / Category <span class="u-text-danger">*</span></label>
             <select id="issueTrade" class="form-control" required>
               <option value="ELECTRICAL">⚡ Electrical & AC</option>
               <option value="PLUMBING">🔧 Plumbing & Water</option>
@@ -473,7 +578,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label" for="issuePriority">Urgency Priority <span style="color: var(--danger);">*</span></label>
+            <label class="form-label" for="issuePriority">Urgency Priority <span class="u-text-danger">*</span></label>
             <select id="issuePriority" class="form-control" required>
               <option value="LOW">Low (Cosmetic)</option>
               <option value="MEDIUM" selected>Medium (Standard)</option>
@@ -485,31 +590,31 @@
 
         <!-- Location -->
         <div class="form-group">
-          <label class="form-label" for="issueLocation">Exact Location (Block, Floor, Room No.) <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="issueLocation">Exact Location (Block, Floor, Room No.) <span class="u-text-danger">*</span></label>
           <input type="text" id="issueLocation" class="form-control" placeholder="e.g. Science Block, Room 204 or Canteen 1st floor" required>
         </div>
 
         <!-- Detailed Description -->
         <div class="form-group">
-          <label class="form-label" for="issueDesc">Detailed Description <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="issueDesc">Detailed Description <span class="u-text-danger">*</span></label>
           <textarea id="issueDesc" class="form-control" rows="3" placeholder="Provide full details of the malfunction, equipment impacted, and safety hazards..." required></textarea>
         </div>
 
         <!-- Anonymous Checkbox -->
-        <div class="form-group" style="display: flex; align-items: center; justify-content: space-between; padding: 0.65rem 0.85rem; background: var(--surface-low); border-radius: var(--radius-md);">
+        <div class="form-group toggle-option-card">
           <div>
-            <label for="issueAnonymous" style="font-size: 0.875rem; font-weight: 600; cursor: pointer; display: block; color: var(--text-main);">
+            <label class="toggle-option-label" for="issueAnonymous">
               Report Anonymously
             </label>
-            <span style="font-size: 0.78rem; color: var(--secondary);">Hide your student name from public student feeds</span>
+            <span class="u-text-078 u-text-secondary">Hide your student name from public student feeds</span>
           </div>
-          <input type="checkbox" id="issueAnonymous" style="width: 18px; height: 18px; cursor: pointer;">
+          <input class="toggle-checkbox-md" type="checkbox" id="issueAnonymous">
         </div>
 
         <!-- Action Buttons -->
-        <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.5rem;">
-          <button type="button" class="btn btn-outline" id="cancelModalBtn" onclick="closeReportModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary" style="padding: 0.65rem 1.4rem;">Submit Grievance Ticket</button>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-outline" id="cancelModalBtn" data-student-action="close-report-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-modal-pad">Submit Grievance Ticket</button>
         </div>
       </form>
     </div>
@@ -517,20 +622,20 @@
 
   <!-- Resolution Verification Modal -->
   <div id="verifyModal" class="modal-overlay">
-    <div class="modal-box" style="max-width: 520px;">
+    <div class="modal-box modal-box-520">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 0.65rem;">
-          <div style="width: 36px; height: 36px; border-radius: var(--radius-md); background: #d1fae5; color: #065f46; display: flex; align-items: center; justify-content: center;">
-            <span class="material-symbols-outlined" style="font-size: 20px;">verified</span>
+        <div class="u-flex u-items-center u-gap-md">
+          <div class="modal-icon-tile emerald">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 2.4 3.4-.3.9 3.3 2.9 1.8-1.3 3.2 1.3 3.2-2.9 1.8-.9 3.3-3.4-.3L12 22l-2.4-2.4-3.4.3-.9-3.3-2.9-1.8 1.3-3.2-1.3-3.2 2.9-1.8.9-3.3 3.4.3L12 2z"/><path d="m9 12 2 2 4-4"/></svg>
           </div>
           <div>
-            <h3 class="modal-title" style="margin: 0; font-size: 1.2rem;">Verify & Rate Completed Fix</h3>
-            <p style="font-size: 0.8rem; color: var(--secondary); margin: 2px 0 0 0;">
+            <h3 class="modal-title u-m-0 u-text-120">Verify & Rate Completed Fix</h3>
+            <p class="modal-subtitle">
               Confirm that the reported issue has been repaired satisfactorily.
             </p>
           </div>
         </div>
-        <button class="close-btn" onclick="closeVerifyModal()">&times;</button>
+        <button class="close-btn" type="button" data-student-action="close-verify-modal" aria-label="Close modal">&times;</button>
       </div>
 
       <div class="form-group">
@@ -549,39 +654,39 @@
         <textarea id="verifyComment" class="form-control" rows="3" placeholder="Was the work done cleanly and promptly?"></textarea>
       </div>
 
-      <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.25rem;">
-        <button class="btn btn-outline" type="button" onclick="closeVerifyModal()">Close</button>
-        <button class="btn btn-success" type="button" onclick="submitVerification()">Confirm & Close Ticket</button>
+      <div class="modal-actions-sm">
+        <button class="btn btn-outline" type="button" data-student-action="close-verify-modal">Close</button>
+        <button class="btn btn-success" type="button" data-student-action="submit-verification">Confirm & Close Ticket</button>
       </div>
     </div>
   </div>
 
   <!-- Submit Suggestion Modal -->
   <div id="suggestionModal" class="modal-overlay">
-    <div class="modal-box" style="max-width: 540px;">
+    <div class="modal-box modal-box-540">
       <div class="modal-header">
-        <div style="display: flex; align-items: center; gap: 0.65rem;">
-          <div style="width: 36px; height: 36px; border-radius: var(--radius-md); background: #ede9fe; color: #6d28d9; display: flex; align-items: center; justify-content: center;">
-            <span class="material-symbols-outlined" style="font-size: 20px;">lightbulb</span>
+        <div class="u-flex u-items-center u-gap-md">
+          <div class="modal-icon-tile purple">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18h6"/><path d="M10 22h4"/><path d="M12 2a7 7 0 0 0-4 12.7c.7.6 1 1.4 1 2.3h6c0-.9.3-1.7 1-2.3A7 7 0 0 0 12 2z"/></svg>
           </div>
           <div>
-            <h3 class="modal-title" style="margin: 0; font-size: 1.2rem;">Propose a Campus Suggestion</h3>
-            <p style="font-size: 0.8rem; color: var(--secondary); margin: 2px 0 0 0;">
+            <h3 class="modal-title u-m-0 u-text-120">Propose a Campus Suggestion</h3>
+            <p class="modal-subtitle">
               Share ideas to improve student facilities, library access, or campus policies.
             </p>
           </div>
         </div>
-        <button class="close-btn" onclick="closeSuggestionModal()">&times;</button>
+        <button class="close-btn" type="button" data-student-action="close-suggestion-modal" aria-label="Close modal">&times;</button>
       </div>
 
-      <form id="suggestionForm" onsubmit="handleCreateSuggestion(event)">
+      <form id="suggestionForm">
         <div class="form-group">
-          <label class="form-label" for="suggestionTitle">Suggestion Title <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="suggestionTitle">Suggestion Title <span class="u-text-danger">*</span></label>
           <input type="text" id="suggestionTitle" class="form-control" placeholder="e.g. Extend 24/7 Library Quiet Zone hours during Midterms" required>
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="suggestionCategory">Category <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="suggestionCategory">Category <span class="u-text-danger">*</span></label>
           <select id="suggestionCategory" class="form-control" required>
             <option value="INFRASTRUCTURE">Campus Infrastructure & Facilities</option>
             <option value="ACADEMICS">Academic & Library Resources</option>
@@ -593,23 +698,23 @@
         </div>
 
         <div class="form-group">
-          <label class="form-label" for="suggestionDesc">Detailed Proposal <span style="color: var(--danger);">*</span></label>
+          <label class="form-label" for="suggestionDesc">Detailed Proposal <span class="u-text-danger">*</span></label>
           <textarea id="suggestionDesc" class="form-control" rows="3" placeholder="Explain the proposal, student benefits, and suggested implementation..." required></textarea>
         </div>
 
-        <div class="form-group" style="display: flex; align-items: center; justify-content: space-between; padding: 0.65rem 0.85rem; background: var(--surface-low); border-radius: var(--radius-md);">
+        <div class="form-group toggle-option-card">
           <div>
-            <label for="suggestionAnonymous" style="font-size: 0.875rem; font-weight: 600; cursor: pointer; display: block; color: var(--text-main);">
+            <label class="toggle-option-label" for="suggestionAnonymous">
               Submit Anonymously
             </label>
-            <span style="font-size: 0.78rem; color: var(--secondary);">Hide your student name on senate suggestion feeds</span>
+            <span class="u-text-078 u-text-secondary">Hide your student name on senate suggestion feeds</span>
           </div>
-          <input type="checkbox" id="suggestionAnonymous" style="width: 18px; height: 18px; cursor: pointer;">
+          <input class="toggle-checkbox-md" type="checkbox" id="suggestionAnonymous">
         </div>
 
-        <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.25rem;">
-          <button type="button" class="btn btn-outline" onclick="closeSuggestionModal()">Cancel</button>
-          <button type="submit" class="btn btn-primary" style="padding: 0.65rem 1.4rem;">Submit Proposal</button>
+        <div class="modal-actions-sm">
+          <button type="button" class="btn btn-outline" data-student-action="close-suggestion-modal">Cancel</button>
+          <button type="submit" class="btn btn-primary btn-modal-pad">Submit Proposal</button>
         </div>
       </form>
     </div>
@@ -618,23 +723,56 @@
   <!-- Stitch Footer -->
   <footer class="stitch-footer">
     <div class="stitch-footer-inner">
-      <div style="display: flex; flex-direction: column; gap: 0.2rem;">
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <span style="font-weight: 700; color: var(--primary);">CampusFix</span>
-          <span style="color: var(--secondary);">| College Issue & Grievance Management System</span>
+      <div class="u-flex-col u-gap-02">
+        <div class="u-flex u-items-center u-gap-sm">
+          <span class="u-font-bold u-text-primary">CampusFix</span>
+          <span class="u-text-secondary">| College Issue & Grievance Management System</span>
         </div>
         <span>Student Self-Service Portal. © State University Facilities & Academic Operations.</span>
       </div>
-      <div style="display: flex; align-items: center; gap: 0.5rem; color: var(--success); font-weight: 600;">
+      <div class="u-flex u-items-center u-gap-sm u-text-success u-font-semibold">
         <span class="live-dot"></span>
         <span>System Operational</span>
       </div>
     </div>
   </footer>
 
+  <!-- Shared Issue Discussion & Detail Modal -->
+  <div id="issueDiscussionModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="discussionModalTitle">
+    <div class="modal-box discussion-modal-box">
+      <div class="modal-header u-m-0">
+        <h3 class="modal-title" id="discussionModalTitle">Issue Discussion</h3>
+        <button class="close-btn" type="button" data-collab-action="close-discussion" aria-label="Close discussion">&times;</button>
+      </div>
+      <div id="discussionIssueSummary" class="discussion-issue-summary"></div>
+      <div class="discussion-section-head">
+        <span>Activity &amp; Comments</span>
+        <span class="chart-card-sub" id="discussionCommentsCount">0 messages</span>
+      </div>
+      <div id="discussionCommentsList" class="comment-list"></div>
+      <div id="discussionFeedback" class="discussion-feedback u-hidden" role="status"></div>
+      <form id="discussionCommentForm" class="comment-composer">
+        <label class="form-label u-m-0" for="discussionCommentInput">Add a comment</label>
+        <textarea id="discussionCommentInput" class="form-control" rows="3" maxlength="2000" placeholder="Share an update, question, or clarification…"></textarea>
+        <div class="comment-composer-footer">
+          <label id="discussionStaffNoteRow" class="comment-staff-toggle u-hidden">
+            <input type="checkbox" id="discussionStaffOnlyCheckbox">
+            <span>Internal staff-only note</span>
+          </label>
+          <button type="submit" id="discussionSubmitBtn" class="btn btn-primary btn-sm">Post Comment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notifications -->
+  <div id="toastContainer" class="stitch-toast-container" aria-live="polite" aria-atomic="true"></div>
+
   <!-- Scripts -->
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/collaboration.js"></script>
+  <script src="js/workspace.js"></script>
   <script src="js/student.js"></script>
 </body>
 </html>

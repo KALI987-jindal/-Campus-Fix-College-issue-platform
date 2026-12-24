@@ -10,29 +10,103 @@ let currentTab = "all"; // "all" | "my_dept" | "campus_wide" | "my_reports" | "s
 let currentScopeView = "ALL";
 let activeVerifyIssueId = null;
 
-document.addEventListener("DOMContentLoaded", async () => {
-  // 1. Authenticate & Setup Header
-  setupDashboardHeader();
-  setupStudentGreeting();
+let studentControlsBound = false;
 
-  // 2. Load Static Dropdowns & Broadcasts
-  await loadBroadcastNotice();
-  await loadDepartmentsDropdown();
+function handleStudentDelegatedClick(event) {
+  const target = event && event.target;
+  if (!target || typeof target.closest !== "function") return;
 
-  // 3. Load Real Data from APIs
-  await loadAllDashboardData();
+  const uploadLink = target.closest("[data-protected-upload]");
+  if (uploadLink) {
+    openProtectedUploadImage(event, uploadLink);
+    return;
+  }
 
-  // 4. Bind Search, Filters & Navigation
-  setupNavigationTabs();
-  setupSearchAndFilters();
-  setupDuplicateDetection();
+  const actionEl = target.closest("[data-student-action]");
+  if (!actionEl) return;
 
-  // 5. Bind Report Issue Form
+  const action = actionEl.getAttribute("data-student-action");
+  const issueId = Number(actionEl.getAttribute("data-issue-id"));
+  const suggId = Number(actionEl.getAttribute("data-sugg-id"));
+
+  switch (action) {
+    case "dismiss-broadcast": {
+      const banner = document.getElementById("broadcastBanner");
+      if (banner) banner.style.display = "none";
+      break;
+    }
+    case "open-report-modal":
+      openReportModal();
+      break;
+    case "close-report-modal":
+      closeReportModal();
+      break;
+    case "open-suggestion-modal":
+      openSuggestionModal();
+      break;
+    case "close-suggestion-modal":
+      closeSuggestionModal();
+      break;
+    case "close-verify-modal":
+      closeVerifyModal();
+      break;
+    case "submit-verification":
+      submitVerification();
+      break;
+    case "open-verify":
+      if (Number.isInteger(issueId) && issueId > 0) openVerifyModal(issueId);
+      break;
+    case "reopen-issue":
+      if (Number.isInteger(issueId) && issueId > 0) reopenIssue(issueId);
+      break;
+    case "toggle-upvote":
+      if (Number.isInteger(issueId) && issueId > 0) handleUpvote(issueId, event);
+      break;
+    case "toggle-suggestion-upvote":
+      if (Number.isInteger(suggId) && suggId > 0) handleSuggestionUpvote(suggId);
+      break;
+    default:
+      break;
+  }
+}
+
+function setupStudentControls() {
+  if (typeof document === "undefined" || studentControlsBound) return;
+  studentControlsBound = true;
+
+  document.addEventListener("click", handleStudentDelegatedClick);
+
   const reportForm = document.getElementById("reportIssueForm");
   if (reportForm) {
     reportForm.addEventListener("submit", handleCreateIssue);
   }
-});
+  const suggestionForm = document.getElementById("suggestionForm");
+  if (suggestionForm) {
+    suggestionForm.addEventListener("submit", handleCreateSuggestion);
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", async () => {
+    // 1. Authenticate & Setup Header
+    setupDashboardHeader();
+    if (typeof ApiClient.verifySession === "function" && !(await ApiClient.verifySession())) return;
+    setupStudentGreeting();
+    setupStudentControls();
+
+    // 2. Load Static Dropdowns & Broadcasts
+    await loadBroadcastNotice();
+    await loadDepartmentsDropdown();
+
+    // 3. Load Real Data from APIs
+    await loadAllDashboardData();
+
+    // 4. Bind Search, Filters & Navigation
+    setupNavigationTabs();
+    setupSearchAndFilters();
+    setupDuplicateDetection();
+  });
+}
 
 /**
  * Configure student-specific welcome greeting & subtitles
@@ -66,6 +140,15 @@ async function loadBroadcastNotice() {
       document.getElementById("broadcastTitle").textContent = latest.title;
       document.getElementById("broadcastMsg").textContent = latest.message;
       banner.style.display = "flex";
+      const notifList = document.getElementById("notifPopoverList");
+      if (notifList) {
+        notifList.innerHTML = notices.slice(0, 4).map((n) => `
+          <div class="notif-item">
+            <strong>${escapeHtml(n.title || "Campus Notice")}</strong>
+            <span class="notif-item-meta">${escapeHtml(n.message || "")}</span>
+          </div>
+        `).join("");
+      }
     } else if (banner) {
       banner.style.display = "none";
     }
@@ -85,8 +168,9 @@ async function loadDepartmentsDropdown() {
   try {
     const depts = await ApiClient.getDepartments();
     select.innerHTML = depts.map(d => {
+      const safeDeptId = Number.isFinite(Number(d.id)) ? Number(d.id) : "";
       const isSelected = user && d.id === user.academic_department_id ? "selected" : "";
-      return `<option value="${d.id}" ${isSelected}>${d.name} (${d.code})</option>`;
+      return `<option value="${escapeHtml(safeDeptId)}" ${isSelected}>${escapeHtml(d.name)} (${escapeHtml(d.code)})</option>`;
     }).join("");
   } catch (e) {
     console.error("Failed to load departments dropdown:", e);
@@ -115,13 +199,26 @@ async function loadAllDashboardData() {
     // Render Suggestions Panel
     renderSuggestionsPanel();
 
+    // Render Live Analytics, Activity & Notification Popover
+    renderStudentAnalytics();
+    if (typeof window !== "undefined" && window.CampusFixCollab && typeof window.CampusFixCollab.refreshNotifications === "function") {
+      window.CampusFixCollab.refreshNotifications(false);
+    }
+
   } catch (err) {
     console.error("Failed to load dashboard data:", err);
     const deptContainer = document.getElementById("deptIssuesContainer");
     if (deptContainer) {
-      deptContainer.innerHTML = `<div class="badge badge-sla-breached" style="padding: 1rem; width: 100%;">Failed to load issues: ${err.message}</div>`;
+      deptContainer.innerHTML = `<div class="badge badge-sla-breached feed-error-banner">Failed to load issues: ${escapeHtml(err && err.message ? err.message : "Unknown error")}</div>`;
     }
   }
+}
+
+function getStudentUserId(user) {
+  if (!user || typeof user !== "object") return null;
+  if (user.user_id !== undefined && user.user_id !== null) return user.user_id;
+  if (user.id !== undefined && user.id !== null) return user.id;
+  return null;
 }
 
 /**
@@ -129,7 +226,7 @@ async function loadAllDashboardData() {
  */
 function calculateAndRenderKPIs() {
   const user = ApiClient.getUser();
-  const userId = user ? user.user_id : null;
+  const userId = getStudentUserId(user);
 
   // 1. My Reported Issues
   const myIssues = allLoadedIssues.filter(i => userId && i.reported_by_user_id === userId);
@@ -180,7 +277,7 @@ function calculateAndRenderKPIs() {
 function renderFeeds() {
   const user = ApiClient.getUser();
   const userDeptId = user ? user.academic_department_id : null;
-  const userId = user ? user.user_id : null;
+  const userId = getStudentUserId(user);
 
   const searchInput = document.getElementById("searchIssuesInput");
   const searchTerm = searchInput ? searchInput.value.trim().toLowerCase() : "";
@@ -292,11 +389,158 @@ function renderFeeds() {
 }
 
 /**
+ * Validate uploaded image path strictly against the backend /uploads/ contract.
+ */
+function sanitizeUploadImageUrl(url) {
+  if (typeof url !== "string") return "";
+  const trimmed = url.trim();
+  if (/^\/uploads\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return "";
+}
+
+function resolveApiAssetUrl(safePath) {
+  if (!safePath) return "";
+  if (typeof ApiClient !== "undefined" && typeof ApiClient.resolveAssetUrl === "function") {
+    return ApiClient.resolveAssetUrl(safePath);
+  }
+  const loc = typeof window !== "undefined" && window.location ? window.location : null;
+  const origin = loc && loc.protocol === "https:" && loc.origin ? loc.origin.replace(/\/+$/, "") : "http://127.0.0.1:8000";
+  return `${origin}${safePath}`;
+}
+
+const pendingProtectedImagePaths = new Set();
+
+function showToast(message, type = "info", duration = 4000, dedupeKey = "") {
+  if (typeof ApiClient !== "undefined" && typeof ApiClient.showToast === "function") {
+    return ApiClient.showToast(message, type, duration, dedupeKey);
+  }
+  return null;
+}
+
+function openProtectedUploadImage(event, anchorEl) {
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
+  const path = anchorEl && typeof anchorEl.getAttribute === "function"
+    ? anchorEl.getAttribute("data-protected-upload")
+    : "";
+  if (!path || typeof ApiClient === "undefined" || typeof ApiClient.openProtectedImage !== "function") {
+    return Promise.resolve(false);
+  }
+  if (pendingProtectedImagePaths.has(path)) {
+    return Promise.resolve(false);
+  }
+  pendingProtectedImagePaths.add(path);
+  return ApiClient.openProtectedImage(event, path)
+    .then(() => true)
+    .catch((err) => {
+      const userMessage = typeof ApiClient.getProtectedImageErrorMessage === "function"
+        ? ApiClient.getProtectedImageErrorMessage(err)
+        : "Unable to load the proof image right now. Please try again later.";
+      showToast(userMessage, "error", 4500, `protected-image:${userMessage}`);
+      console.error("Failed to open protected proof image:", err);
+      return false;
+    })
+    .finally(() => {
+      pendingProtectedImagePaths.delete(path);
+    });
+}
+
+/**
  * Render a Single Issue Card matching Google Stitch Civic Collegiate Design
  */
+function renderIssueTimeline(status) {
+  const normalized = String(status || "SUBMITTED").toUpperCase();
+  const steps = [
+    { key: "SUBMITTED", label: "Submitted" },
+    { key: "ASSIGNED", label: "Assigned" },
+    { key: "IN_PROGRESS", label: "In Progress" },
+    { key: "RESOLVED", label: "Resolved" },
+    { key: "CLOSED", label: "Closed" },
+  ];
+  const order = { SUBMITTED: 0, ASSIGNED: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 4 };
+  const isReopened = normalized === "REOPENED";
+  const currentIdx = isReopened ? 2 : (Object.prototype.hasOwnProperty.call(order, normalized) ? order[normalized] : 0);
+
+  return `
+    <div class="issue-timeline" aria-label="Ticket progress">
+      ${steps.map((step, idx) => {
+        let cls = "";
+        if (isReopened && idx === 2) cls = "is-reopened";
+        else if (idx < currentIdx || normalized === "CLOSED") cls = "is-done";
+        else if (idx === currentIdx) cls = "is-current";
+        const label = isReopened && idx === 2 ? "Reopened" : step.label;
+        const line = idx < steps.length - 1
+          ? `<span class="timeline-line ${idx < currentIdx || normalized === "CLOSED" ? "is-done" : ""}"></span>`
+          : "";
+        return `
+          <span class="timeline-step ${cls}">
+            <span class="timeline-dot"></span>
+            <span>${escapeHtml(label)}</span>
+          </span>${line}
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderStudentAnalytics() {
+  const chartEl = document.getElementById("studentStatusChart");
+  if (chartEl) {
+    const total = allLoadedIssues.length || 0;
+    const submitted = allLoadedIssues.filter((i) => i.status === "SUBMITTED").length;
+    const active = allLoadedIssues.filter((i) => i.status === "ASSIGNED" || i.status === "IN_PROGRESS").length;
+    const resolved = allLoadedIssues.filter((i) => i.status === "RESOLVED" || i.status === "CLOSED").length;
+    const reopened = allLoadedIssues.filter((i) => i.status === "REOPENED").length;
+    const pct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0);
+    const rows = [
+      { label: "Submitted / Awaiting", count: submitted, mod: "chart-progress--blue" },
+      { label: "Assigned / In Progress", count: active, mod: "chart-progress--amber" },
+      { label: "Resolved & Closed", count: resolved, mod: "chart-progress--teal" },
+      { label: "Reopened", count: reopened, mod: "chart-progress--danger" },
+    ];
+    chartEl.innerHTML = rows.map((r) => `
+      <div class="chart-bar-item">
+        <div class="chart-bar-meta">
+          <span>${escapeHtml(r.label)}</span>
+          <span class="chart-bar-count">${r.count} (${pct(r.count)}%)</span>
+        </div>
+        <progress class="chart-progress ${r.mod}" value="${pct(r.count)}" max="100"></progress>
+      </div>
+    `).join("");
+  }
+
+  const activityEl = document.getElementById("studentActivityList");
+  if (activityEl) {
+    const recent = [...allLoadedIssues]
+      .sort((a, b) => new Date(b.updated_at || b.created_at || 0) - new Date(a.updated_at || a.created_at || 0))
+      .slice(0, 4);
+    if (recent.length === 0) {
+      activityEl.innerHTML = `<div class="notif-item">No recent ticket updates yet.</div>`;
+    } else {
+      activityEl.innerHTML = recent.map((item) => {
+        const safeStatus = String(item.status || "SUBMITTED").toLowerCase().replace(/[^a-z0-9_-]/g, "");
+        const dateStr = item.updated_at || item.created_at ? new Date(item.updated_at || item.created_at).toLocaleDateString() : "Recent";
+        return `
+          <div class="activity-item">
+            <div class="activity-main">
+              <div class="activity-title">${escapeHtml(item.title || "Campus Ticket")}</div>
+              <div class="activity-meta">${escapeHtml(item.location_room_or_block || "Campus")} • ${escapeHtml(dateStr)}</div>
+            </div>
+            <span class="stitch-badge badge-status-${safeStatus}">${escapeHtml(item.status || "SUBMITTED")}</span>
+          </div>
+        `;
+      }).join("");
+    }
+  }
+}
+
 function renderStitchIssueCard(issue) {
   const user = ApiClient.getUser();
-  const userId = user ? user.user_id : null;
+  const userId = getStudentUserId(user);
+  const safeId = Number.isFinite(Number(issue.id)) ? Number(issue.id) : 0;
   const isReporter = userId && issue.reported_by_user_id === userId;
   const isVoted = issue.user_has_upvoted;
 
@@ -338,18 +582,29 @@ function renderStitchIssueCard(issue) {
 
   // Scope Pill
   const scopeBadgeHtml = issue.scope === "CAMPUS_WIDE"
-    ? `<span class="stitch-badge" style="background: #e0f2fe; color: #0369a1;">🌐 Campus Shared</span>`
-    : `<span class="stitch-badge" style="background: #f1f5f9; color: #475569;">🏢 ${issue.academic_department_name || "Department"}</span>`;
+    ? `<span class="stitch-badge stitch-badge-campus">🌐 Campus Shared</span>`
+    : `<span class="stitch-badge stitch-badge-dept">🏢 ${escapeHtml(issue.academic_department_name || "Department")}</span>`;
 
-  // Fix Proof Banner
+  // Fix Proof Banner (validate URL strictly & escape resolution_note)
   let proofHtml = "";
-  if (issue.resolution_proof_url) {
+  const safeProofUrl = sanitizeUploadImageUrl(issue.resolution_proof_url);
+  if (safeProofUrl) {
+    const safeHref = escapeHtml(resolveApiAssetUrl(safeProofUrl));
     proofHtml = `
       <div class="stitch-proof-box">
-        <span class="material-symbols-outlined" style="font-size: 20px;">photo_camera</span>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span>
-          <strong>Fix Proof:</strong> ${issue.resolution_note || "Repair work completed."}
-          <a href="http://127.0.0.1:8000${issue.resolution_proof_url}" target="_blank" style="color: #15803d; font-weight: 700; text-decoration: underline; margin-left: 4px;">View Photo</a>
+          <strong>Fix Proof:</strong> ${escapeHtml(issue.resolution_note || "Repair work completed.")}
+          <a class="proof-link-verified" href="${safeHref}" target="_blank" rel="noopener noreferrer" data-protected-upload="${escapeHtml(safeProofUrl)}">View Photo</a>
+        </span>
+      </div>
+    `;
+  } else if (issue.resolution_proof_url) {
+    proofHtml = `
+      <div class="stitch-proof-box">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>
+          <strong>Fix Proof:</strong> ${escapeHtml(issue.resolution_note || "Repair work completed.")}
         </span>
       </div>
     `;
@@ -360,15 +615,15 @@ function renderStitchIssueCard(issue) {
   if (issue.status === "RESOLVED" && isReporter) {
     verifyActionHtml = `
       <div class="stitch-verify-action-box">
-        <div style="display: flex; align-items: center; gap: 0.5rem;">
-          <span class="material-symbols-outlined" style="font-size: 20px; color: #0284c7;">task_alt</span>
+        <div class="u-flex u-items-center u-gap-sm">
+          <svg class="ui-icon u-text-sky" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
           <span class="stitch-verify-text">Technician completed repair. Please verify:</span>
         </div>
-        <div style="display: flex; gap: 0.5rem;">
-          <button class="btn btn-sm btn-success" type="button" onclick="openVerifyModal(${issue.id})">
+        <div class="u-flex u-gap-sm">
+          <button class="btn btn-sm btn-success" type="button" data-student-action="open-verify" data-issue-id="${safeId}">
             Accept & Rate (★)
           </button>
-          <button class="btn btn-sm btn-danger" type="button" onclick="reopenIssue(${issue.id})">
+          <button class="btn btn-sm btn-danger" type="button" data-student-action="reopen-issue" data-issue-id="${safeId}">
             Reopen Ticket
           </button>
         </div>
@@ -379,38 +634,43 @@ function renderStitchIssueCard(issue) {
   // Star Rating Display if ticket is Closed with rating
   let ratingHtml = "";
   if (issue.star_rating) {
-    const stars = "★".repeat(issue.star_rating) + "☆".repeat(5 - issue.star_rating);
-    ratingHtml = `<span style="color: #f59e0b; font-size: 0.82rem; font-weight: 700;">Rating: ${stars}</span>`;
+    const clampedRating = Math.max(0, Math.min(5, parseInt(issue.star_rating, 10) || 0));
+    const stars = "★".repeat(clampedRating) + "☆".repeat(5 - clampedRating);
+    ratingHtml = `<span class="rating-gold-label">Rating: ${stars}</span>`;
   }
 
   const createdDate = issue.created_at ? new Date(issue.created_at).toLocaleDateString() : "Recent";
-  const ticketIdStr = `#TICKET-${issue.id}`;
+  const ticketIdStr = `#TICKET-${safeId}`;
+  const safeUpvotes = Number.isFinite(Number(issue.upvotes_count)) ? Number(issue.upvotes_count) : 0;
 
   return `
-    <article class="stitch-issue-card" id="issue-card-${issue.id}">
+    <article class="stitch-issue-card" id="issue-card-${safeId}">
       <!-- Top Badges Row -->
       <div class="stitch-card-top-row">
         <div class="stitch-badges-cluster">
-          <span class="stitch-badge ${priorityClass}">${priorityLabel}</span>
-          <span class="stitch-badge ${statusClass}">${statusLabel}</span>
+          <span class="stitch-badge ${priorityClass}">${escapeHtml(priorityLabel)}</span>
+          <span class="stitch-badge ${statusClass}">${escapeHtml(statusLabel)}</span>
           ${scopeBadgeHtml}
           ${slaBadgeHtml}
-          <span class="stitch-ticket-number">${ticketIdStr}</span>
+          <span class="stitch-ticket-number">${escapeHtml(ticketIdStr)}</span>
         </div>
-        <span class="stitch-card-time">${createdDate}</span>
+        <span class="stitch-card-time">${escapeHtml(createdDate)}</span>
       </div>
 
       <!-- Card Title & Location -->
       <div>
         <h3 class="stitch-card-title">${escapeHtml(issue.title)}</h3>
-        <div class="stitch-card-location" style="margin-top: 4px;">
-          <span class="material-symbols-outlined">location_on</span>
+        <div class="stitch-card-location u-mt-4px">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 12-9 12S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           <span>${escapeHtml(issue.location_room_or_block || "Campus Facility")}</span>
         </div>
       </div>
 
       <!-- Description -->
       <p class="stitch-card-desc">${escapeHtml(issue.description || "")}</p>
+
+      <!-- Live Tracking Timeline -->
+      ${renderIssueTimeline(issue.status)}
 
       <!-- Proof & Verification Banners -->
       ${proofHtml}
@@ -419,25 +679,31 @@ function renderStitchIssueCard(issue) {
       <!-- Metadata Chips -->
       <div class="stitch-card-meta">
         <span class="stitch-meta-chip">
-          <span class="material-symbols-outlined" style="font-size: 15px;">build</span>
-          <span>Trade: ${issue.service_trade || "General"}</span>
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
+          <span>Trade: ${escapeHtml(issue.service_trade || "General")}</span>
         </span>
         <span class="stitch-meta-chip">
-          <span class="material-symbols-outlined" style="font-size: 15px;">person</span>
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
           <span>By: ${escapeHtml(issue.reported_by_name || "Student")}</span>
         </span>
         ${ratingHtml}
       </div>
 
-      <!-- Footer with Upvote Button -->
+      <!-- Footer with Upvote & Comments Buttons -->
       <div class="stitch-card-footer">
-        <button class="stitch-upvote-btn ${isVoted ? 'voted' : ''}" id="upvote-btn-${issue.id}" onclick="handleUpvote(${issue.id}, event)" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">thumb_up</span>
-          <span>Me Too (<span id="upvote-count-${issue.id}" class="vote-num font-bold">${issue.upvotes_count || 0}</span>)</span>
-        </button>
+        <div class="u-flex u-items-center u-gap-sm u-flex-wrap">
+          <button class="stitch-upvote-btn ${isVoted ? 'voted' : ''}" id="upvote-btn-${safeId}" data-student-action="toggle-upvote" data-issue-id="${safeId}" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+            <span>Me Too (<span id="upvote-count-${safeId}" class="vote-num font-bold">${safeUpvotes}</span>)</span>
+          </button>
+          <button class="comments-trigger-btn" type="button" data-collab-action="open-discussion" data-issue-id="${safeId}">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Comments (<span data-comment-count-for="${safeId}">${Array.isArray(issue.comments) ? issue.comments.length : 0}</span>)</span>
+          </button>
+        </div>
 
-        <span style="font-size: 0.78rem; color: var(--secondary);">
-          ${issue.assigned_technician_name ? `Technician: ${issue.assigned_technician_name}` : "Status: Scoped to Grounds"}
+        <span class="u-text-078 u-text-secondary">
+          ${issue.assigned_technician_name ? `Technician: ${escapeHtml(issue.assigned_technician_name)}` : "Status: Scoped to Grounds"}
         </span>
       </div>
     </article>
@@ -449,10 +715,10 @@ function renderStitchIssueCard(issue) {
  */
 function renderEmptyState(message) {
   return `
-    <div class="empty-state" style="background: #ffffff; border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: 2.5rem 1rem;">
+    <div class="empty-state feed-empty-box">
       <div class="empty-state-icon">🎉</div>
-      <h3 style="font-size: 1.1rem; font-weight: 700; color: var(--primary); margin-bottom: 0.25rem;">Feed Up to Date</h3>
-      <p style="font-size: 0.85rem; color: var(--secondary); margin: 0;">${message}</p>
+      <h3 class="feed-empty-title">Feed Up to Date</h3>
+      <p class="feed-empty-desc">${escapeHtml(message)}</p>
     </div>
   `;
 }
@@ -502,7 +768,7 @@ function renderSuggestionsPanel() {
 
   if (allLoadedSuggestions.length === 0) {
     container.innerHTML = `
-      <div style="text-align: center; padding: 1.5rem; color: var(--secondary); font-size: 0.82rem;">
+      <div class="suggestions-empty-state">
         No campus suggestions posted yet. Be the first to submit one!
       </div>
     `;
@@ -513,27 +779,29 @@ function renderSuggestionsPanel() {
   const topSuggestions = allLoadedSuggestions.slice(0, 4);
 
   container.innerHTML = topSuggestions.map(sugg => {
+    const safeSuggId = Number.isInteger(Number(sugg.id)) && Number(sugg.id) > 0 ? Number(sugg.id) : 0;
+    const safeSuggUpvotes = Number.isFinite(Number(sugg.upvotes_count)) ? Number(sugg.upvotes_count) : 0;
     const isVoted = sugg.user_has_upvoted;
     let statusPill = "";
     if (sugg.status === "APPROVED") {
-      statusPill = `<span class="stitch-badge" style="background: #d1fae5; color: #065f46;">Approved • Pilot</span>`;
+      statusPill = `<span class="stitch-badge stitch-badge-emerald">Approved • Pilot</span>`;
     } else if (sugg.status === "REJECTED") {
-      statusPill = `<span class="stitch-badge" style="background: #fee2e2; color: #991b1b;">Closed</span>`;
+      statusPill = `<span class="stitch-badge stitch-badge-danger">Closed</span>`;
     } else {
-      statusPill = `<span class="stitch-badge" style="background: #fef3c7; color: #92400e;">Under Review</span>`;
+      statusPill = `<span class="stitch-badge stitch-badge-amber">Under Review</span>`;
     }
 
     return `
-      <div class="suggestion-item-card" id="suggestion-card-${sugg.id}">
-        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;">
+      <div class="suggestion-item-card" id="suggestion-card-${safeSuggId}">
+        <div class="broadcast-item-head">
           <h4 class="suggestion-title">${escapeHtml(sugg.title)}</h4>
         </div>
         <p class="suggestion-desc">${escapeHtml(sugg.description)}</p>
         <div class="suggestion-footer">
           ${statusPill}
-          <button class="suggestion-endorsements ${isVoted ? 'voted' : ''}" type="button" onclick="handleSuggestionUpvote(${sugg.id})" title="Endorse suggestion">
-            <span class="material-symbols-outlined" style="font-size: 14px;">how_to_vote</span>
-            <span id="sugg-count-${sugg.id}">${sugg.upvotes_count || 0}</span>
+          <button class="suggestion-endorsements ${isVoted ? 'voted' : ''}" type="button" data-student-action="toggle-suggestion-upvote" data-sugg-id="${safeSuggId}" title="Endorse suggestion">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3zM7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"/></svg>
+            <span id="sugg-count-${safeSuggId}">${safeSuggUpvotes}</span>
           </button>
         </div>
       </div>
@@ -895,5 +1163,22 @@ function debounce(fn, delay) {
   return function (...args) {
     clearTimeout(timer);
     timer = setTimeout(() => fn.apply(this, args), delay);
+  };
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    renderStitchIssueCard,
+    renderSuggestionsPanel,
+    renderEmptyState,
+    loadAllDashboardData,
+    sanitizeUploadImageUrl,
+    openProtectedUploadImage,
+    escapeHtml,
+    setupStudentControls,
+    handleStudentDelegatedClick,
+    setLoadedSuggestionsForTest: (suggestions) => {
+      allLoadedSuggestions = Array.isArray(suggestions) ? suggestions : [];
+    },
   };
 }

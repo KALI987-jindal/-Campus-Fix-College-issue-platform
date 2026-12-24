@@ -36,12 +36,12 @@ function showToast(message, type = "success", duration = 4000) {
   toast.className = `stitch-toast toast-${type}`;
   toast.setAttribute("role", "status");
 
-  let icon = "check_circle";
-  if (type === "error") icon = "error";
-  else if (type === "info") icon = "info";
+  let iconSvg = '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/>';
+  if (type === "error") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
+  else if (type === "info") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
 
   toast.innerHTML = `
-    <span class="material-symbols-outlined stitch-toast-icon">${icon}</span>
+    <svg class="ui-icon stitch-toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconSvg}</svg>
     <div class="stitch-toast-content">${escapeHtml(message)}</div>
     <button class="stitch-toast-close" type="button" aria-label="Dismiss notification">&times;</button>
   `;
@@ -70,10 +70,9 @@ function showToast(message, type = "success", duration = 4000) {
  */
 function checkAdminAuthGuard() {
   const user = typeof ApiClient !== "undefined" ? ApiClient.getUser() : null;
-  const token = typeof ApiClient !== "undefined" ? ApiClient.getToken() : null;
 
   // If unauthenticated, redirect to index.html
-  if (!user || !token) {
+  if (!user) {
     window.location.href = "index.html";
     return false;
   }
@@ -106,12 +105,78 @@ function checkAdminAuthGuard() {
   return true;
 }
 
+let adminControlsBound = false;
+
+function setupAdminControls() {
+  if (typeof document === "undefined" || adminControlsBound) return;
+  adminControlsBound = true;
+
+  const exportBtn = document.getElementById("exportAuditBtn");
+  if (exportBtn) {
+    exportBtn.addEventListener("click", openAuditModal);
+  }
+  const printBtn = document.getElementById("printAuditBtn");
+  if (printBtn) {
+    printBtn.addEventListener("click", () => window.print());
+  }
+  document.addEventListener("click", (event) => {
+    const target = event && event.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (target.closest('[data-admin-action="close-audit-modal"]')) {
+      closeAuditModal();
+    }
+  });
+
+  const navMap = [
+    { btn: "tabOverview", section: "adminOverviewSection" },
+    { btn: "tabLeague", section: "adminLeagueSection" },
+    { btn: "tabBroadcastsNav", section: "adminBroadcastsSection" },
+  ];
+  navMap.forEach(({ btn, section }) => {
+    const btnEl = document.getElementById(btn);
+    if (!btnEl) return;
+    btnEl.addEventListener("click", () => {
+      navMap.forEach(({ btn: id }) => {
+        const el = document.getElementById(id);
+        if (el && el.classList) el.classList.toggle("active", id === btn);
+      });
+      const sectionEl = document.getElementById(section);
+      if (sectionEl && typeof sectionEl.scrollIntoView === "function") {
+        sectionEl.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+}
+
+function applyAdminRoleVisibility(user) {
+  if (typeof document === "undefined") return;
+  const role = user && user.role ? String(user.role).trim().toUpperCase() : "";
+  const canExportAudit = role === "ADMIN";
+  const canCreateBroadcast = role === "ADMIN" || role === "SUPERVISOR";
+
+  const exportBtn = document.getElementById("exportAuditBtn");
+  if (exportBtn) {
+    if (exportBtn.classList && typeof exportBtn.classList.toggle === "function") {
+      exportBtn.classList.toggle("u-hidden", !canExportAudit);
+    }
+    exportBtn.disabled = !canExportAudit;
+  }
+
+  const broadcastForm = document.getElementById("createBroadcastForm");
+  if (broadcastForm && broadcastForm.classList && typeof broadcastForm.classList.toggle === "function") {
+    broadcastForm.classList.toggle("u-hidden", !canCreateBroadcast);
+  }
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", async () => {
     // 1. Authenticate & Role Guard
     if (!checkAdminAuthGuard()) return;
+    if (typeof ApiClient.verifySession === "function" && !(await ApiClient.verifySession())) return;
 
     setupDashboardHeader();
+    setupAdminControls();
+    applyAdminRoleVisibility(ApiClient.getUser());
     await loadExecutiveDashboard();
     await loadBroadcasts();
 
@@ -146,7 +211,7 @@ function renderDeptLeagueTable(departments) {
   if (!departments || departments.length === 0) {
     tbody.innerHTML = `
       <tr>
-        <td colspan="5" style="text-align: center; padding: 2rem; color: var(--secondary);">
+        <td class="u-text-center u-p-2 u-text-secondary" colspan="5">
           No matching academic departments found.
         </td>
       </tr>
@@ -155,29 +220,36 @@ function renderDeptLeagueTable(departments) {
   }
 
   tbody.innerHTML = departments
-    .map(
-      (d) => `
+    .map((d) => {
+      const hasRate = d.total > 0 && d.rate_percent !== null && d.rate_percent !== undefined;
+      const rateVal = hasRate ? Math.min(d.rate_percent, 100) : 0;
+      const rateClass = !hasRate
+        ? "league-progress--muted"
+        : d.rate_percent >= 80
+          ? "league-progress--success"
+          : d.rate_percent >= 50
+            ? "league-progress--blue"
+            : "league-progress--danger";
+      return `
       <tr>
-        <td style="font-weight: 700; color: var(--primary);">
+        <td class="league-dept-cell">
           ${escapeHtml(d.name)}
-          <span class="badge" style="background: var(--surface-low); color: var(--secondary); font-size: 0.72rem; margin-left: 0.35rem; font-weight: 700;">
+          <span class="badge league-dept-code">
             ${escapeHtml(d.code || "")}
           </span>
         </td>
-        <td style="text-align: center; font-weight: 600; white-space: nowrap;">${d.total}</td>
-        <td style="text-align: center; white-space: nowrap;"><span style="color: var(--success); font-weight: 700;">${d.resolved}</span></td>
-        <td style="text-align: center; white-space: nowrap;"><span style="color: var(--danger); font-weight: 700;">${d.open}</span></td>
+        <td class="league-num-cell">${d.total}</td>
+        <td class="league-stat-cell"><span class="u-text-success-bold">${d.resolved}</span></td>
+        <td class="league-stat-cell"><span class="u-text-danger-bold">${d.open}</span></td>
         <td>
-          <div style="display: flex; align-items: center; gap: 0.65rem;">
-            <div style="flex: 1; height: 8px; background: #e2e8f0; border-radius: 9999px; overflow: hidden;">
-              <div style="width: ${d.total > 0 && d.rate_percent !== null && d.rate_percent !== undefined ? Math.min(d.rate_percent, 100) : 0}%; height: 100%; background: ${d.total === 0 || d.rate_percent === null ? '#cbd5e1' : d.rate_percent >= 80 ? 'var(--success)' : d.rate_percent >= 50 ? 'var(--accent-blue)' : 'var(--danger)'}; border-radius: 9999px;"></div>
-            </div>
-            <span style="font-size: 0.82rem; font-weight: 800; min-width: 48px; text-align: right; color: var(--text-main);">${d.total > 0 && d.rate_percent !== null && d.rate_percent !== undefined ? `${d.rate_percent}%` : "N/A"}</span>
+          <div class="league-progress-row">
+            <progress class="league-progress ${rateClass}" value="${rateVal}" max="100" aria-label="Resolution efficiency"></progress>
+            <span class="league-rate-label">${hasRate ? `${d.rate_percent}%` : "N/A"}</span>
           </div>
         </td>
       </tr>
-    `
-    )
+    `;
+    })
     .join("");
 }
 
@@ -206,9 +278,93 @@ async function loadExecutiveDashboard() {
     // 2. Render Department League Table
     loadedDeptLeague = data.department_league || [];
     renderDeptLeagueTable(loadedDeptLeague);
+
+    // 3. Render Institutional Analytics Charts
+    renderAdminCharts(data);
   } catch (e) {
     console.error("Failed to load admin metrics:", e);
     showToast("Failed to load executive metrics: " + e.message, "error");
+  }
+}
+
+function renderAdminCharts(data) {
+  const resEl = document.getElementById("adminResolutionChart");
+  const kpis = (data && data.kpis) || {};
+  const total = Number(kpis.total_issues) || 0;
+  const resolved = Number(kpis.resolved_issues) || 0;
+  const open = Number(kpis.open_issues) || 0;
+  const sla = Number(kpis.sla_breached) || 0;
+  const rate = total > 0 && kpis.resolution_rate_percent !== null && kpis.resolution_rate_percent !== undefined
+    ? Number(kpis.resolution_rate_percent)
+    : 0;
+
+  if (resEl) {
+    const circumference = 2 * Math.PI * 46;
+    const dashLen = ((Math.max(0, Math.min(100, rate)) / 100) * circumference).toFixed(1);
+    const rateLabel = total > 0 ? `${rate}%` : "N/A";
+    resEl.innerHTML = `
+      <div class="donut-layout">
+        <div class="donut-svg-wrap">
+          <svg class="donut-svg" viewBox="0 0 120 120" aria-hidden="true">
+            <circle class="donut-track" cx="60" cy="60" r="46"></circle>
+            <circle class="donut-segment" cx="60" cy="60" r="46" stroke-dasharray="${dashLen} ${circumference.toFixed(1)}"></circle>
+          </svg>
+          <div class="donut-center-label">
+            <span class="donut-center-value">${escapeHtml(rateLabel)}</span>
+            <span class="donut-center-caption">Resolved</span>
+          </div>
+        </div>
+        <div class="donut-legend">
+          <div class="donut-legend-row">
+            <span class="donut-legend-key"><span class="donut-swatch donut-swatch--teal"></span>Resolved &amp; Closed</span>
+            <span class="chart-bar-count">${resolved}</span>
+          </div>
+          <div class="donut-legend-row">
+            <span class="donut-legend-key"><span class="donut-swatch donut-swatch--blue"></span>Open Queue</span>
+            <span class="chart-bar-count">${open}</span>
+          </div>
+          <div class="donut-legend-row">
+            <span class="donut-legend-key"><span class="donut-swatch donut-swatch--danger"></span>SLA Overdue</span>
+            <span class="chart-bar-count">${sla}</span>
+          </div>
+          <div class="donut-legend-row">
+            <span class="donut-legend-key"><span class="donut-swatch donut-swatch--muted"></span>Total Tickets</span>
+            <span class="chart-bar-count">${total}</span>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  const tradeEl = document.getElementById("adminTradeChart");
+  if (tradeEl) {
+    const trades = Array.isArray(data && data.trade_breakdown) ? [...data.trade_breakdown] : [];
+    if (trades.length === 0) {
+      tradeEl.innerHTML = `<div class="notif-item">No service trade records available yet.</div>`;
+    } else {
+      trades.sort((a, b) => (Number(b.count) || 0) - (Number(a.count) || 0));
+      const maxCount = Math.max(1, ...trades.map((t) => Number(t.count) || 0));
+      const palette = [
+        "chart-progress--blue",
+        "chart-progress--teal",
+        "chart-progress--purple",
+        "chart-progress--amber",
+        "chart-progress--emerald",
+      ];
+      tradeEl.innerHTML = trades.slice(0, 5).map((t, idx) => {
+        const count = Number(t.count) || 0;
+        const widthPct = Math.round((count / maxCount) * 100);
+        return `
+          <div class="chart-bar-item">
+            <div class="chart-bar-meta">
+              <span>${escapeHtml(String(t.trade || "GENERAL").replace(/_/g, " "))}</span>
+              <span class="chart-bar-count">${count}</span>
+            </div>
+            <progress class="chart-progress ${palette[idx % palette.length]}" value="${widthPct}" max="100"></progress>
+          </div>
+        `;
+      }).join("");
+    }
   }
 }
 
@@ -220,8 +376,8 @@ async function loadBroadcasts() {
     const notices = await ApiClient.getBroadcasts();
     if (!notices || notices.length === 0) {
       container.innerHTML = `
-        <div style="color: var(--secondary); font-size: 0.85rem; padding: 1.5rem; text-align: center; background: var(--surface-low); border-radius: var(--radius-md); border: 1px dashed var(--border);">
-          <span class="material-symbols-outlined" style="font-size: 28px; opacity: 0.5; margin-bottom: 0.25rem;">campaign</span>
+        <div class="broadcast-empty-box">
+          <svg class="ui-icon broadcast-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z"/><path d="M16 8.5a5 5 0 0 1 0 7"/></svg>
           <div>No active maintenance bulletins.</div>
         </div>
       `;
@@ -231,17 +387,17 @@ async function loadBroadcasts() {
     container.innerHTML = notices
       .map(
         (n) => `
-      <div style="background: var(--surface-low); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 0.85rem 1rem; margin-bottom: 0.75rem; transition: all 0.15s ease;">
-        <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;">
-          <h4 style="font-size: 0.92rem; font-weight: 700; color: var(--primary); margin: 0; display: flex; align-items: center; gap: 0.4rem;">
-            <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent-blue);">info</span>
+      <div class="broadcast-item-card">
+        <div class="broadcast-item-head">
+          <h4 class="broadcast-item-title">
+            <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
             <span>${escapeHtml(n.title)}</span>
           </h4>
-          <span class="term-badge" style="font-size: 0.65rem; padding: 0.15rem 0.45rem;">${escapeHtml(n.scope || "CAMPUS")}</span>
+          <span class="term-badge broadcast-item-scope">${escapeHtml(n.scope || "CAMPUS")}</span>
         </div>
-        <p style="font-size: 0.84rem; color: var(--secondary); margin: 0.35rem 0 0.5rem 0; line-height: 1.4;">${escapeHtml(n.message)}</p>
-        <div style="font-size: 0.72rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 14px;">schedule</span>
+        <p class="broadcast-item-msg">${escapeHtml(n.message)}</p>
+        <div class="broadcast-item-meta">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
           <span>Published: ${new Date(n.created_at).toLocaleString()}</span>
         </div>
       </div>
@@ -250,7 +406,7 @@ async function loadBroadcasts() {
       .join("");
   } catch (e) {
     console.error("Failed to load broadcasts:", e);
-    container.innerHTML = `<div style="color: var(--danger); font-size: 0.82rem;">Failed to load broadcasts: ${escapeHtml(e.message)}</div>`;
+    container.innerHTML = `<div class="u-text-danger u-text-082">Failed to load broadcasts: ${escapeHtml(e.message)}</div>`;
   }
 }
 
@@ -271,7 +427,7 @@ async function handleCreateBroadcast(e) {
   if (submitBtn) {
     submitBtn.disabled = true;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 18px; animation: spin 1s linear infinite;">sync</span>
+      <svg class="ui-icon icon-spin-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <span>Publishing...</span>
     `;
   }
@@ -281,6 +437,9 @@ async function handleCreateBroadcast(e) {
     document.getElementById("createBroadcastForm").reset();
     showToast("Campus-wide bulletin published successfully!", "success");
     await loadBroadcasts();
+    if (typeof window !== "undefined" && window.CampusFixCollab && typeof window.CampusFixCollab.refreshNotifications === "function") {
+      window.CampusFixCollab.refreshNotifications(false);
+    }
   } catch (err) {
     console.error("Broadcast error:", err);
     showToast("Broadcast error: " + err.message, "error");
@@ -288,7 +447,7 @@ async function handleCreateBroadcast(e) {
     if (submitBtn) {
       submitBtn.disabled = false;
       submitBtn.innerHTML = `
-        <span class="material-symbols-outlined" style="font-size: 18px;">send</span>
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
         <span>Publish Campus Bulletin</span>
       `;
     }
@@ -326,5 +485,11 @@ function closeAuditModal() {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     checkAdminAuthGuard,
+    applyAdminRoleVisibility,
+    setupAdminControls,
+    openAuditModal,
+    closeAuditModal,
+    renderDeptLeagueTable,
+    loadBroadcasts,
   };
 }

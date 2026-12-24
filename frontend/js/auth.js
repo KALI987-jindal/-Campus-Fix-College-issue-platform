@@ -1,92 +1,377 @@
 /**
  * CampusFix Authentication & Role Routing Controller
  */
-document.addEventListener("DOMContentLoaded", async () => {
-  // If already logged in on login page, redirect to appropriate dashboard
-  const user = ApiClient.getUser();
-  const isLoginPage = window.location.pathname.endsWith("index.html") || window.location.pathname === "/";
+function escapeHtml(text) {
+  if (text === null || text === undefined || text === "") return "";
+  return String(text)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
 
-  if (user && isLoginPage) {
-    redirectToDashboard(user.role);
-    return;
+function renderDepartmentOptions(depts) {
+  if (!Array.isArray(depts)) return "";
+  return depts
+    .map((d) => {
+      const numId = Number(d && d.id);
+      if (!Number.isInteger(numId) || numId <= 0) return "";
+      const safeId = escapeHtml(String(numId));
+      return `<option value="${safeId}">${escapeHtml(d.name)} (${escapeHtml(d.code)})</option>`;
+    })
+    .join("");
+}
+
+function populateDepartmentDropdown(deptSelect, depts) {
+  if (!deptSelect) return;
+  deptSelect.innerHTML = renderDepartmentOptions(depts);
+}
+
+const PUBLIC_ROLE_LABELS = {
+  STUDENT: "Student",
+  TEACHER: "Teacher / Faculty",
+  TECHNICIAN: "Ground Technician (Plumber/Carpenter/etc.)",
+};
+
+function renderRegistrationRoleOptions(allowedRoles) {
+  const normalized = Array.isArray(allowedRoles)
+    ? allowedRoles.map((r) => String(r || "").trim().toUpperCase())
+    : [];
+  // Always keep STUDENT as the fail-safe option; only reveal TEACHER/TECHNICIAN when backend policy permits
+  const displayRoles = ["STUDENT"];
+  if (normalized.includes("TEACHER")) displayRoles.push("TEACHER");
+  if (normalized.includes("TECHNICIAN")) displayRoles.push("TECHNICIAN");
+
+  return displayRoles
+    .map((role) => `<option value="${escapeHtml(role)}">${escapeHtml(PUBLIC_ROLE_LABELS[role])}</option>`)
+    .join("");
+}
+
+function populateRegistrationRoleDropdown(roleSelect, allowedRoles) {
+  if (!roleSelect) return;
+  roleSelect.innerHTML = renderRegistrationRoleOptions(allowedRoles);
+}
+
+function isDemoModeEnabled() {
+  return typeof window !== "undefined" && window.__CAMPUSFIX_DEMO_MODE === true;
+}
+
+const LOGIN_ROLE_CONFIG = {
+  student: {
+    title: "Student",
+    email: "student.engg@college.edu",
+    placeholder: "e.g., student.engg@college.edu or ID2048",
+  },
+  teacher: {
+    title: "Teacher / Faculty",
+    email: "teacher.engg@college.edu",
+    placeholder: "e.g., teacher.engg@college.edu or EMP992",
+  },
+  hod: {
+    title: "Department HOD",
+    email: "hod.engg@college.edu",
+    placeholder: "e.g., hod.engg@college.edu or HOD001",
+  },
+  supervisor: {
+    title: "Maintenance Supervisor",
+    email: "supervisor.civil@college.edu",
+    placeholder: "e.g., supervisor.civil@college.edu or SUP104",
+  },
+  technician: {
+    title: "Ground Staff / Technician",
+    email: "plumber.suresh@college.edu",
+    placeholder: "e.g., plumber.suresh@college.edu or TECH08",
+  },
+  admin: {
+    title: "Dean / Administrator",
+    email: "dean.admin@college.edu",
+    placeholder: "e.g., dean.admin@college.edu or ADM001",
+  },
+};
+
+let currentSelectedRoleKey = "student";
+let loginPageHandlersBound = false;
+
+function selectRole(key) {
+  currentSelectedRoleKey = key;
+  const cfg = LOGIN_ROLE_CONFIG[key];
+  if (!cfg || typeof document === "undefined") return;
+
+  if (typeof document.querySelectorAll === "function") {
+    const cards = document.querySelectorAll(".role-card");
+    cards.forEach((card) => {
+      const isMatch = card.getAttribute("data-role-key") === key;
+      if (card.classList && typeof card.classList.toggle === "function") {
+        card.classList.toggle("active", isMatch);
+      }
+      const radio = typeof card.querySelector === "function" ? card.querySelector(".role-radio") : null;
+      if (radio) {
+        if (isMatch) {
+          radio.className = "role-radio checked";
+          radio.innerHTML = '<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>';
+        } else {
+          radio.className = "role-radio";
+          radio.innerHTML = '<span class="radio-dot"></span>';
+        }
+      }
+    });
   }
 
-  // Populate academic department dropdowns if present
-  const deptSelect = document.getElementById("regDepartment");
-  if (deptSelect) {
-    try {
-      const depts = await ApiClient.getDepartments();
-      deptSelect.innerHTML = depts.map(d => `<option value="${d.id}">${d.name} (${d.code})</option>`).join("");
-    } catch (e) {
-      console.error("Failed to load departments:", e);
+  const roleDisplay = document.getElementById("active-role-display");
+  if (roleDisplay) {
+    roleDisplay.textContent = "Role: " + cfg.title + " (Selected)";
+  }
+
+  const emailInput = document.getElementById("loginEmail");
+  if (emailInput) {
+    emailInput.placeholder = cfg.placeholder;
+    if (isDemoModeEnabled()) {
+      emailInput.value = cfg.email;
     }
   }
 
-  // Handle Login Form
-  const loginForm = document.getElementById("loginForm");
-  if (loginForm) {
-    loginForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const email = document.getElementById("loginEmail").value.trim();
-      const password = document.getElementById("loginPassword").value;
-      const errorBox = document.getElementById("loginError");
-      if (errorBox) errorBox.style.display = "none";
-
-      try {
-        const data = await ApiClient.login(email, password);
-        redirectToDashboard(data.role);
-      } catch (err) {
-        if (errorBox) {
-          errorBox.textContent = err.message || "Invalid credentials";
-          errorBox.style.display = "block";
-        }
-      }
-    });
+  const passInput = document.getElementById("loginPassword");
+  if (passInput && isDemoModeEnabled()) {
+    passInput.value = "";
   }
 
-  // Handle Registration Form
-  const registerForm = document.getElementById("registerForm");
-  if (registerForm) {
-    registerForm.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fullName = document.getElementById("regFullName").value.trim();
-      const email = document.getElementById("regEmail").value.trim();
-      const password = document.getElementById("regPassword").value;
-      const role = document.getElementById("regRole").value;
-      const deptId = document.getElementById("regDepartment").value;
-      const designation = document.getElementById("regDesignation").value.trim();
-      const errorBox = document.getElementById("regError");
-      if (errorBox) errorBox.style.display = "none";
-
-      try {
-        const data = await ApiClient.register({
-          full_name: fullName,
-          email: email,
-          password: password,
-          role: role,
-          academic_department_id: deptId ? parseInt(deptId) : null,
-          designation: designation
-        });
-        redirectToDashboard(data.role);
-      } catch (err) {
-        if (errorBox) {
-          errorBox.textContent = err.message || "Registration failed";
-          errorBox.style.display = "block";
-        }
-      }
-    });
+  const demoBtnText = document.getElementById("instantDemoText");
+  if (demoBtnText) {
+    demoBtnText.textContent = "1-Click Demo Login as " + cfg.title;
   }
-});
+}
+
+function executeActiveRoleDemo() {
+  if (!isDemoModeEnabled()) return;
+  return quickDemoLogin(currentSelectedRoleKey);
+}
+
+function togglePasswordVisibility() {
+  if (typeof document === "undefined") return;
+  const passwordInput = document.getElementById("loginPassword");
+  const toggleIcon = document.getElementById("passwordToggleIcon");
+  if (!passwordInput || !toggleIcon) return;
+
+  if (passwordInput.type === "password") {
+    passwordInput.type = "text";
+    if (toggleIcon.tagName && toggleIcon.tagName.toLowerCase() === "svg") {
+      toggleIcon.innerHTML = '<path d="M17.94 17.94A10.1 10.1 0 0 1 12 19c-6.5 0-10-7-10-7a18.5 18.5 0 0 1 5.06-5.94"/><line x1="1" y1="1" x2="23" y2="23"/>';
+    } else {
+      toggleIcon.textContent = "visibility_off";
+    }
+  } else {
+    passwordInput.type = "password";
+    if (toggleIcon.tagName && toggleIcon.tagName.toLowerCase() === "svg") {
+      toggleIcon.innerHTML = '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/>';
+    } else {
+      toggleIcon.textContent = "visibility";
+    }
+  }
+}
+
+function openRegisterModal() {
+  if (typeof document === "undefined") return;
+  const modal = document.getElementById("registerModal");
+  if (modal && modal.classList) modal.classList.add("open");
+}
+
+function closeRegisterModal() {
+  if (typeof document === "undefined") return;
+  const modal = document.getElementById("registerModal");
+  if (modal && modal.classList) modal.classList.remove("open");
+}
+
+function bindLoginPageHandlers() {
+  if (typeof document === "undefined" || loginPageHandlersBound) return;
+  loginPageHandlersBound = true;
+
+  document.addEventListener("click", (event) => {
+    const target = event && event.target;
+    if (!target || typeof target.closest !== "function") return;
+
+    const roleCard = target.closest(".role-card[data-role-key]");
+    if (roleCard) {
+      const roleKey = roleCard.getAttribute("data-role-key");
+      if (roleKey) selectRole(roleKey);
+      return;
+    }
+
+    const actionEl = target.closest("[data-auth-action]");
+    if (!actionEl) return;
+    const action = actionEl.getAttribute("data-auth-action");
+    if (action === "open-register-modal") {
+      openRegisterModal();
+    } else if (action === "close-register-modal") {
+      closeRegisterModal();
+    } else if (action === "toggle-password") {
+      togglePasswordVisibility();
+    } else if (action === "execute-demo") {
+      executeActiveRoleDemo();
+    }
+  });
+}
+
+function applyDemoModeUI(enabled) {
+  const demoActive = enabled === true;
+  if (typeof window !== "undefined") {
+    window.__CAMPUSFIX_DEMO_MODE = demoActive;
+  }
+  if (typeof document === "undefined") return;
+
+  const demoBtn = document.getElementById("instantDemoBtn");
+  const demoChip = document.getElementById("demoPassChip");
+  const demoHint = document.getElementById("demoPassHint");
+
+  if (demoBtn) {
+    demoBtn.style.display = demoActive ? "flex" : "none";
+    demoBtn.disabled = !demoActive;
+  }
+  if (demoChip) {
+    demoChip.style.display = demoActive ? "inline-flex" : "none";
+  }
+  if (demoHint) {
+    demoHint.style.display = demoActive ? "inline" : "none";
+  }
+  if (demoActive && document.getElementById("loginEmail")) {
+    selectRole(currentSelectedRoleKey);
+  }
+}
+
+if (typeof document !== "undefined") {
+  document.addEventListener("DOMContentLoaded", async () => {
+    bindLoginPageHandlers();
+    // Default demo-only UI controls strictly to disabled/hidden until backend explicitly confirms demo mode
+    applyDemoModeUI(false);
+
+    // If user cache exists on login page, verify live HttpOnly cookie session before redirecting
+    const user = ApiClient.getUser();
+    const isLoginPage = window.location.pathname.endsWith("index.html") || window.location.pathname === "/";
+
+    if (user && isLoginPage) {
+      if (typeof ApiClient.verifySession === "function") {
+        const active = await ApiClient.verifySession();
+        const verifiedUser = active ? ApiClient.getUser() : null;
+        if (verifiedUser) {
+          redirectToDashboard(verifiedUser.role);
+          return;
+        }
+      } else {
+        redirectToDashboard(user.role);
+        return;
+      }
+    }
+
+    // Enforce registration role dropdown & demo UI policy (fails safely to STUDENT only, demo off)
+    const roleSelect = document.getElementById("regRole");
+    if (roleSelect) {
+      populateRegistrationRoleDropdown(roleSelect, ["STUDENT"]);
+    }
+    if (typeof ApiClient.getRegistrationPolicy === "function") {
+      try {
+        const policy = await ApiClient.getRegistrationPolicy();
+        if (policy && Array.isArray(policy.allowed_roles) && roleSelect) {
+          populateRegistrationRoleDropdown(roleSelect, policy.allowed_roles);
+        }
+        applyDemoModeUI(Boolean(policy && policy.demo_mode_enabled === true));
+      } catch (e) {
+        console.error("Failed to load registration policy:", e);
+        applyDemoModeUI(false);
+      }
+    }
+
+    // Populate academic department dropdowns if present
+    const deptSelect = document.getElementById("regDepartment");
+    if (deptSelect) {
+      try {
+        const depts = await ApiClient.getDepartments();
+        populateDepartmentDropdown(deptSelect, depts);
+      } catch (e) {
+        console.error("Failed to load departments:", e);
+      }
+    }
+
+    // Handle Login Form
+    const loginForm = document.getElementById("loginForm");
+    if (loginForm) {
+      loginForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+        const errorBox = document.getElementById("loginError");
+        if (errorBox) errorBox.style.display = "none";
+
+        try {
+          const data = await ApiClient.login(email, password);
+          redirectToDashboard(data.role);
+        } catch (err) {
+          if (errorBox) {
+            errorBox.textContent = err.message || "Invalid credentials";
+            errorBox.style.display = "block";
+          }
+        }
+      });
+    }
+
+    // Handle Registration Form
+    const registerForm = document.getElementById("registerForm");
+    if (registerForm) {
+      registerForm.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const fullName = document.getElementById("regFullName").value.trim();
+        const email = document.getElementById("regEmail").value.trim();
+        const password = document.getElementById("regPassword").value;
+        const role = document.getElementById("regRole").value;
+        const deptId = document.getElementById("regDepartment").value;
+        const designation = document.getElementById("regDesignation").value.trim();
+        const errorBox = document.getElementById("regError");
+        if (errorBox) errorBox.style.display = "none";
+
+        try {
+          const data = await ApiClient.register({
+            full_name: fullName,
+            email: email,
+            password: password,
+            role: role,
+            academic_department_id: deptId ? parseInt(deptId) : null,
+            designation: designation
+          });
+          redirectToDashboard(data.role);
+        } catch (err) {
+          if (errorBox) {
+            errorBox.textContent = err.message || "Registration failed";
+            errorBox.style.display = "block";
+          }
+        }
+      });
+    }
+  });
+}
 
 /**
- * 1-Click Quick Demo Login Helper (Instant Viva Showcase)
+ * 1-Click Quick Demo Login Helper (Local Demo Mode Only; No Embedded Passwords)
  */
-async function quickDemoLogin(email) {
+async function quickDemoLogin(roleKey) {
+  if (!isDemoModeEnabled()) {
+    console.warn("Demo quick login is disabled in production mode.");
+    return;
+  }
+  const normalizedKey = String(roleKey || "").trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(LOGIN_ROLE_CONFIG, normalizedKey)) {
+    console.warn("Unsupported demo role requested.");
+    return;
+  }
   try {
-    const data = await ApiClient.login(email, "college123");
+    const data = await ApiClient.demoLogin(normalizedKey);
     redirectToDashboard(data.role);
   } catch (err) {
-    alert("Demo login error: " + err.message);
+    const errorBox = typeof document !== "undefined" ? document.getElementById("loginError") : null;
+    if (errorBox) {
+      errorBox.textContent = (err && err.message) || "Demo login failed";
+      errorBox.style.display = "block";
+    } else if (typeof alert === "function") {
+      alert("Demo login error: " + ((err && err.message) || "Unknown error"));
+    }
   }
 }
 
@@ -138,4 +423,24 @@ function setupDashboardHeader() {
   if (logoutBtn) {
     logoutBtn.addEventListener("click", () => ApiClient.logout());
   }
+}
+
+if (typeof module !== "undefined" && module.exports) {
+  module.exports = {
+    escapeHtml,
+    renderDepartmentOptions,
+    populateDepartmentDropdown,
+    renderRegistrationRoleOptions,
+    populateRegistrationRoleDropdown,
+    applyDemoModeUI,
+    isDemoModeEnabled,
+    quickDemoLogin,
+    redirectToDashboard,
+    selectRole,
+    executeActiveRoleDemo,
+    togglePasswordVisibility,
+    openRegisterModal,
+    closeRegisterModal,
+    bindLoginPageHandlers,
+  };
 }

@@ -41,12 +41,12 @@ function showToast(message, type = "success", duration = 4000) {
   toast.className = `stitch-toast toast-${type}`;
   toast.setAttribute("role", "status");
 
-  let icon = "check_circle";
-  if (type === "error") icon = "error";
-  else if (type === "info") icon = "info";
+  let iconSvg = '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/>';
+  if (type === "error") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/>';
+  else if (type === "info") iconSvg = '<circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>';
 
   toast.innerHTML = `
-    <span class="material-symbols-outlined stitch-toast-icon">${icon}</span>
+    <svg class="ui-icon stitch-toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${iconSvg}</svg>
     <div class="stitch-toast-content">${escapeHtml(message)}</div>
     <button class="stitch-toast-close" type="button" aria-label="Dismiss notification">&times;</button>
   `;
@@ -75,10 +75,9 @@ function showToast(message, type = "success", duration = 4000) {
  */
 function checkTechnicianAuthGuard() {
   const user = typeof ApiClient !== "undefined" ? ApiClient.getUser() : null;
-  const token = typeof ApiClient !== "undefined" ? ApiClient.getToken() : null;
 
   // If unauthenticated, redirect to index.html
-  if (!user || !token) {
+  if (!user) {
     window.location.href = "index.html";
     return false;
   }
@@ -109,12 +108,60 @@ function checkTechnicianAuthGuard() {
   return true;
 }
 
+let staffControlsBound = false;
+
+function handleTasksContainerClick(event) {
+  const target = event && event.target;
+  if (!target || typeof target.closest !== "function") return;
+  const actionBtn = target.closest("[data-task-action]");
+  if (!actionBtn) return;
+
+  const taskId = Number(actionBtn.getAttribute("data-task-id"));
+  if (!Number.isInteger(taskId) || taskId <= 0) return;
+
+  const action = actionBtn.getAttribute("data-task-action");
+  if (action === "assign") {
+    handleAssignWorker(taskId);
+  } else if (action === "start-work") {
+    updateTaskStatus(taskId, "IN_PROGRESS");
+  } else if (action === "open-proof") {
+    openProofModal(taskId);
+  }
+}
+
+function setupStaffControls() {
+  if (typeof document === "undefined" || staffControlsBound) return;
+  staffControlsBound = true;
+
+  const refreshBtn = document.getElementById("refreshTasksBtn");
+  if (refreshBtn) {
+    refreshBtn.addEventListener("click", loadStaffTasks);
+  }
+  const submitProofBtn = document.getElementById("submitProofBtn");
+  if (submitProofBtn) {
+    submitProofBtn.addEventListener("click", submitProof);
+  }
+  const tasksContainer = document.getElementById("tasksContainer");
+  if (tasksContainer) {
+    tasksContainer.addEventListener("click", handleTasksContainerClick);
+  }
+  document.addEventListener("click", (event) => {
+    const target = event && event.target;
+    if (!target || typeof target.closest !== "function") return;
+    if (target.closest('[data-staff-action="close-proof-modal"]')) {
+      closeProofModal();
+    }
+  });
+}
+
 if (typeof document !== "undefined") {
   document.addEventListener("DOMContentLoaded", async () => {
     // 1. Authenticate & Role Guard
     if (!checkTechnicianAuthGuard()) return;
+    if (typeof ApiClient.verifySession === "function" && !(await ApiClient.verifySession())) return;
 
     setupDashboardHeader();
+    setupStaffControls();
     await loadTechnicians();
     await loadStaffTasks();
 
@@ -132,9 +179,7 @@ if (typeof document !== "undefined") {
           if (techNoticeText) {
             techNoticeText.textContent = `Operations Supervisor: ${user.full_name} | Shift Dispatch & Ground Workboard`;
           }
-          techNotice.style.background = "#eff6ff";
-          techNotice.style.borderColor = "#93c5fd";
-          techNotice.style.color = "#1e40af";
+          if (techNotice.classList) techNotice.classList.add("tech-role-notice--supervisor");
           techNotice.style.display = "flex";
         }
         if (titleEl) titleEl.textContent = "Supervisor Dispatch & Operations Workboard";
@@ -218,8 +263,8 @@ async function loadStaffTasks() {
   if (!container) return;
 
   container.innerHTML = `
-    <div style="text-align: center; padding: 3rem; color: var(--secondary);">
-      <span class="material-symbols-outlined" style="font-size: 32px; animation: spin 1.5s linear infinite; margin-bottom: 0.5rem;">sync</span>
+    <div class="u-text-center u-p-3 u-text-secondary">
+      <svg class="ui-icon icon-spin-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
       <div>Refreshing maintenance assignments...</div>
     </div>
   `;
@@ -231,15 +276,21 @@ async function loadStaffTasks() {
     // Calculate Quick Queue KPIs
     updateQueueKPIs(allLoadedTasks);
 
+    // Render Live Operations Charts & Workload Breakdown
+    renderStaffInsights(allLoadedTasks);
+
     // Render Filtered Tasks
     filterAndRenderTasks();
+    if (typeof window !== "undefined" && window.CampusFixCollab && typeof window.CampusFixCollab.refreshNotifications === "function") {
+      window.CampusFixCollab.refreshNotifications(false);
+    }
   } catch (e) {
     console.error("Failed to load tasks:", e);
     container.innerHTML = `
-      <div style="background: #fee2e2; border: 1px solid #f87171; color: #991b1b; padding: 1.25rem; border-radius: var(--radius-md); text-align: center;">
-        <span class="material-symbols-outlined" style="font-size: 28px; margin-bottom: 0.25rem;">error</span>
-        <div style="font-weight: 700;">Failed to load maintenance tasks</div>
-        <div style="font-size: 0.85rem; margin-top: 0.25rem;">${escapeHtml(e.message)}</div>
+      <div class="staff-error-box">
+        <svg class="ui-icon staff-error-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <div class="u-font-bold">Failed to load maintenance tasks</div>
+        <div class="staff-error-msg">${escapeHtml(e.message)}</div>
       </div>
     `;
     showToast("Failed to load maintenance queue: " + e.message, "error");
@@ -261,6 +312,95 @@ function updateQueueKPIs(tasks) {
   if (kpiCritical) kpiCritical.textContent = critical;
   if (kpiInProgress) kpiInProgress.textContent = inProgress;
   if (kpiSubmitted) kpiSubmitted.textContent = submitted;
+}
+
+function renderStaffInsights(tasks) {
+  const safeTasks = Array.isArray(tasks) ? tasks : [];
+  const total = safeTasks.length;
+  const pct = (n) => (total > 0 ? Math.round((n / total) * 100) : 0);
+
+  const chartEl = document.getElementById("staffStatusChart");
+  if (chartEl) {
+    const submitted = safeTasks.filter((t) => t.status === "SUBMITTED").length;
+    const assigned = safeTasks.filter((t) => t.status === "ASSIGNED").length;
+    const inProgress = safeTasks.filter((t) => t.status === "IN_PROGRESS").length;
+    const breached = safeTasks.filter((t) => Boolean(t.is_sla_breached)).length;
+    const rows = [
+      { label: "Awaiting Dispatch", count: submitted, mod: "chart-progress--amber" },
+      { label: "Assigned", count: assigned, mod: "chart-progress--blue" },
+      { label: "In Progress", count: inProgress, mod: "chart-progress--teal" },
+      { label: "SLA Breached", count: breached, mod: "chart-progress--danger" },
+    ];
+    chartEl.innerHTML = rows.map((r) => `
+      <div class="chart-bar-item">
+        <div class="chart-bar-meta">
+          <span>${escapeHtml(r.label)}</span>
+          <span class="chart-bar-count">${r.count} (${pct(r.count)}%)</span>
+        </div>
+        <progress class="chart-progress ${r.mod}" value="${pct(r.count)}" max="100"></progress>
+      </div>
+    `).join("");
+  }
+
+  const workloadEl = document.getElementById("staffWorkloadList");
+  const workloadSub = document.getElementById("staffWorkloadSub");
+  if (workloadEl) {
+    if (Array.isArray(techniciansList) && techniciansList.length > 0) {
+      if (workloadSub) workloadSub.textContent = "Technician load";
+      const counts = techniciansList.map((tech) => ({
+        name: tech.full_name || "Technician",
+        trade: tech.trade_specialty || "General",
+        count: safeTasks.filter((t) => t.assigned_technician_id === tech.id).length,
+      })).sort((a, b) => b.count - a.count).slice(0, 4);
+      const maxLoad = Math.max(1, ...counts.map((c) => c.count));
+      workloadEl.innerHTML = counts.map((c) => `
+        <div class="chart-bar-item">
+          <div class="chart-bar-meta">
+            <span>${escapeHtml(c.name)} (${escapeHtml(c.trade)})</span>
+            <span class="chart-bar-count">${c.count} active</span>
+          </div>
+          <progress class="chart-progress chart-progress--purple" value="${Math.round((c.count / maxLoad) * 100)}" max="100"></progress>
+        </div>
+      `).join("");
+    } else {
+      if (workloadSub) workloadSub.textContent = "By priority";
+      const priorities = [
+        { label: "Lecture-Critical", count: safeTasks.filter((t) => t.priority === "LECTURE_CRITICAL").length, mod: "chart-progress--danger" },
+        { label: "Critical / High", count: safeTasks.filter((t) => t.priority === "CRITICAL" || t.priority === "HIGH").length, mod: "chart-progress--amber" },
+        { label: "Medium / Low", count: safeTasks.filter((t) => t.priority === "MEDIUM" || t.priority === "LOW").length, mod: "chart-progress--blue" },
+      ];
+      workloadEl.innerHTML = priorities.map((p) => `
+        <div class="chart-bar-item">
+          <div class="chart-bar-meta">
+            <span>${escapeHtml(p.label)}</span>
+            <span class="chart-bar-count">${p.count} (${pct(p.count)}%)</span>
+          </div>
+          <progress class="chart-progress ${p.mod}" value="${pct(p.count)}" max="100"></progress>
+        </div>
+      `).join("");
+    }
+  }
+}
+
+function renderTaskProgressSteps(status) {
+  const normalized = String(status || "SUBMITTED").toUpperCase();
+  const steps = [
+    { key: "SUBMITTED", label: "Queued" },
+    { key: "ASSIGNED", label: "Dispatched" },
+    { key: "IN_PROGRESS", label: "On Site" },
+    { key: "RESOLVED", label: "Resolved" },
+  ];
+  const order = { SUBMITTED: 0, ASSIGNED: 1, IN_PROGRESS: 2, RESOLVED: 3, CLOSED: 3 };
+  const currentIdx = Object.prototype.hasOwnProperty.call(order, normalized) ? order[normalized] : 0;
+  return `
+    <div class="issue-timeline" aria-label="Work order progress">
+      ${steps.map((step, idx) => {
+        const cls = idx < currentIdx ? "is-done" : (idx === currentIdx ? "is-current" : "");
+        const line = idx < steps.length - 1 ? `<span class="timeline-line ${idx < currentIdx ? "is-done" : ""}"></span>` : "";
+        return `<span class="timeline-step ${cls}"><span class="timeline-dot"></span><span>${escapeHtml(step.label)}</span></span>${line}`;
+      }).join("")}
+    </div>
+  `;
 }
 
 function filterAndRenderTasks() {
@@ -315,10 +455,10 @@ function filterAndRenderTasks() {
 
   if (filtered.length === 0) {
     container.innerHTML = `
-      <div style="background: #ffffff; border: 1px dashed var(--border); border-radius: var(--radius-lg); padding: 3rem 1.5rem; text-align: center; color: var(--secondary);">
-        <span class="material-symbols-outlined" style="font-size: 48px; color: #10b981; opacity: 0.8; margin-bottom: 0.5rem;">task_alt</span>
-        <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--primary); margin: 0 0 0.35rem 0;">No Active Tasks In This View</h3>
-        <p style="font-size: 0.88rem; margin: 0; max-width: 420px; margin: 0 auto; line-height: 1.5;">
+      <div class="staff-empty-box">
+        <svg class="ui-icon staff-empty-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.4 2.4 4.8-5"/></svg>
+        <h3 class="staff-empty-title">No Active Tasks In This View</h3>
+        <p class="staff-empty-desc">
           All work orders matching your filters have either been resolved or cleared from the queue.
         </p>
       </div>
@@ -341,31 +481,38 @@ function renderTaskCard(task) {
   const isLectureCritical = task.priority === "LECTURE_CRITICAL";
   const cardCriticalClass = isLectureCritical ? "tech-card-critical" : "";
 
-  const priorityBadge = isLectureCritical
-    ? `<span class="badge badge-lecture-critical" style="display: inline-flex; align-items: center; gap: 0.3rem;"><span class="material-symbols-outlined" style="font-size: 14px;">emergency</span><span>🚨 LECTURE-CRITICAL (15m SLA)</span></span>`
-    : `<span class="badge" style="font-weight: 700;">${escapeHtml(task.priority)}</span>`;
+  const safeTaskId = Number.isInteger(Number(task.id)) && Number(task.id) > 0 ? Number(task.id) : 0;
+  const safeStatusSlug = String(task.status || "submitted").toLowerCase().replace(/[^a-z0-9_-]/g, "");
 
-  const statusBadge = `badge badge-${task.status.toLowerCase()}`;
+  const priorityBadge = isLectureCritical
+    ? `<span class="badge badge-lecture-critical u-inline-flex u-items-center u-gap-03"><svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg><span>🚨 LECTURE-CRITICAL (15m SLA)</span></span>`
+    : `<span class="badge u-font-bold">${escapeHtml(task.priority)}</span>`;
+
+  const statusBadge = `badge badge-${safeStatusSlug}`;
 
   // Supervisor Assignment Dropdown (Strictly on SUBMITTED or unassigned tickets)
   let assignControlsHtml = "";
   if (isSupervisor && isUnassigned) {
     const techOptions = techniciansList
-      .map((t) => `<option value="${t.id}">${escapeHtml(t.full_name)} (${escapeHtml(t.trade_specialty || "General")})</option>`)
+      .map((t) => {
+        const safeTechId = Number.isInteger(Number(t && t.id)) && Number(t.id) > 0 ? Number(t.id) : "";
+        if (safeTechId === "") return "";
+        return `<option value="${safeTechId}">${escapeHtml(t.full_name)} (${escapeHtml(t.trade_specialty || "General")})</option>`;
+      })
       .join("");
 
     assignControlsHtml = `
-      <div style="margin-top: 1rem; padding: 0.85rem 1rem; background: var(--surface-low); border: 1px solid var(--border); border-radius: var(--radius-md); display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;">
-        <span style="font-size: 0.85rem; font-weight: 700; color: var(--primary); display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent-blue);">send_time_extension</span>
+      <div class="staff-dispatch-panel">
+        <span class="staff-dispatch-label">
+          <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
           <span>Dispatch Ground Worker:</span>
         </span>
-        <select id="assignTech-${task.id}" class="form-control" style="max-width: 260px; padding: 0.45rem 0.65rem; font-size: 0.85rem;">
+        <select id="assignTech-${safeTaskId}" class="form-control staff-dispatch-select">
           <option value="">-- Choose Specialist --</option>
           ${techOptions}
         </select>
-        <button class="btn btn-sm btn-primary" onclick="handleAssignWorker(${task.id})" style="display: flex; align-items: center; gap: 0.35rem; font-weight: 700;">
-          <span class="material-symbols-outlined" style="font-size: 16px;">outgoing_mail</span>
+        <button class="btn btn-sm btn-primary u-btn-icon-bold" type="button" data-task-action="assign" data-task-id="${safeTaskId}">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
           <span>Dispatch Order</span>
         </button>
       </div>
@@ -379,15 +526,15 @@ function renderTaskCard(task) {
   let workerActionsHtml = "";
   if (task.status === "ASSIGNED" && isAssignedTech) {
     workerActionsHtml = `
-      <button class="btn btn-primary" onclick="updateTaskStatus(${task.id}, 'IN_PROGRESS')" style="display: flex; align-items: center; gap: 0.4rem; font-weight: 700;">
-        <span class="material-symbols-outlined" style="font-size: 18px;">play_arrow</span>
+      <button class="btn btn-primary btn-inline-icon u-font-bold" type="button" data-task-action="start-work" data-task-id="${safeTaskId}">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>
         <span>🟢 Start Work</span>
       </button>
     `;
   } else if (task.status === "IN_PROGRESS" && (isAssignedTech || isSupervisor)) {
     workerActionsHtml = `
-      <button class="btn btn-success" onclick="openProofModal(${task.id})" style="display: flex; align-items: center; gap: 0.4rem; font-weight: 700;">
-        <span class="material-symbols-outlined" style="font-size: 18px;">photo_camera</span>
+      <button class="btn btn-success btn-inline-icon u-font-bold" type="button" data-task-action="open-proof" data-task-id="${safeTaskId}">
+        <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span>📸 Upload Fix Photo &amp; Complete</span>
       </button>
     `;
@@ -396,8 +543,8 @@ function renderTaskCard(task) {
   let slotHtml = "";
   if (task.teacher_availability_slot) {
     slotHtml = `
-      <div style="font-size: 0.82rem; background: #faf5ff; padding: 0.45rem 0.75rem; border-radius: var(--radius-sm); border: 1px dashed #d8b4fe; margin-top: 0.65rem; color: #6b21a8; display: flex; align-items: center; gap: 0.4rem;">
-        <span class="material-symbols-outlined" style="font-size: 16px;">schedule</span>
+      <div class="staff-assigned-note">
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
         <span><strong>Teacher Availability Window:</strong> ${escapeHtml(task.teacher_availability_slot)}</span>
       </div>
     `;
@@ -407,51 +554,59 @@ function renderTaskCard(task) {
   let workerDisplay = "";
   if (task.assigned_technician_name) {
     const isMe = isTechnician && userId === task.assigned_technician_id;
-    workerDisplay = `<span style="color: #166534; font-weight: 700;">${escapeHtml(task.assigned_technician_name)}${isMe ? " (You)" : ""}</span>`;
+    workerDisplay = `<span class="u-text-green-bold">${escapeHtml(task.assigned_technician_name)}${isMe ? " (You)" : ""}</span>`;
   } else {
-    workerDisplay = `<span style="color: #ea580c; font-weight: 700;">Awaiting Dispatch</span>`;
+    workerDisplay = `<span class="u-text-orange-bold">Awaiting Dispatch</span>`;
   }
 
   const actionsContainerHtml = workerActionsHtml ? `
-    <div class="tech-mobile-actions" style="margin-top: 1rem; display: flex; justify-content: flex-end; gap: 0.5rem;">
+    <div class="tech-mobile-actions staff-mobile-actions-row">
       ${workerActionsHtml}
     </div>
   ` : "";
 
   return `
-    <div class="tech-card-modern ${cardCriticalClass} tech-mobile-card" id="task-card-${task.id}">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.65rem; flex-wrap: wrap; gap: 0.5rem;">
-        <span class="badge" style="background: var(--surface-low); color: var(--primary); font-weight: 700; display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 15px;">corporate_fare</span>
+    <div class="tech-card-modern ${cardCriticalClass} tech-mobile-card" id="task-card-${safeTaskId}">
+      <div class="staff-card-top">
+        <span class="badge staff-card-dept-badge">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="12" height="17" rx="1"/><rect x="15" y="9" width="6" height="12" rx="1"/></svg>
           <span>${escapeHtml(task.academic_department_name || "Campus Facility")}</span>
         </span>
-        <div style="display: flex; gap: 0.4rem; align-items: center;">
+        <div class="staff-card-badges">
           ${priorityBadge}
-          <span class="${statusBadge}" style="font-weight: 700;">${escapeHtml(task.status)}</span>
+          <span class="${statusBadge} u-font-bold">${escapeHtml(task.status)}</span>
         </div>
       </div>
 
-      <h3 style="font-size: 1.15rem; font-weight: 800; color: var(--primary); margin: 0 0 0.35rem 0; line-height: 1.3;">${escapeHtml(task.title)}</h3>
-      <p style="font-size: 0.9rem; color: var(--secondary); margin: 0 0 0.85rem 0; line-height: 1.5;">${escapeHtml(task.description)}</p>
+      <h3 class="staff-card-title">${escapeHtml(task.title)}</h3>
+      <p class="staff-card-desc">${escapeHtml(task.description)}</p>
+
+      ${renderTaskProgressSteps(task.status)}
 
       <div class="tech-meta-grid">
-        <div style="display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 18px; color: var(--accent-blue);">pin_drop</span>
+        <div class="u-flex u-items-center u-gap-035">
+          <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 10c0 7-9 12-9 12S3 17 3 10a9 9 0 1 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
           <span><strong>Location:</strong> ${escapeHtml(task.location_room_or_block)}</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 18px; color: #b45309;">build</span>
+        <div class="u-flex u-items-center u-gap-035">
+          <svg class="ui-icon u-text-amber-brown" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
           <span><strong>Trade:</strong> ${escapeHtml(task.service_trade)}</span>
         </div>
-        <div style="display: flex; align-items: center; gap: 0.35rem;">
-          <span class="material-symbols-outlined" style="font-size: 18px; color: #166534;">badge</span>
+        <div class="u-flex u-items-center u-gap-035">
+          <svg class="ui-icon u-text-forest" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="17" y2="14"/></svg>
           <span><strong>Worker:</strong> ${workerDisplay}</span>
         </div>
       </div>
 
       ${slotHtml}
       ${assignControlsHtml}
-      ${actionsContainerHtml}
+      <div class="stitch-card-footer">
+        <button class="comments-trigger-btn" type="button" data-collab-action="open-discussion" data-issue-id="${safeTaskId}">
+          <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          <span>Comments (<span data-comment-count-for="${safeTaskId}">${Array.isArray(task.comments) ? task.comments.length : 0}</span>)</span>
+        </button>
+        ${actionsContainerHtml}
+      </div>
     </div>
   `;
 }
@@ -514,7 +669,7 @@ function openProofModal(taskId) {
   if (submitBtn) {
     submitBtn.disabled = false;
     submitBtn.innerHTML = `
-      <span class="material-symbols-outlined" style="font-size: 18px;">verified</span>
+      <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 2.4 3.4-.3.9 3.3 2.9 1.8-1.3 3.2 1.3 3.2-2.9 1.8-.9 3.3-3.4-.3L12 22l-2.4-2.4-3.4.3-.9-3.3-2.9-1.8 1.3-3.2-1.3-3.2 2.9-1.8.9-3.3 3.4.3L12 2z"/><path d="m9 12 2 2 4-4"/></svg>
       <span>Verify &amp; Mark Resolved</span>
     `;
   }
@@ -593,8 +748,8 @@ function setProofLoading(isLoading, label = "Processing...") {
   if (submitBtn) {
     submitBtn.disabled = isLoading;
     submitBtn.innerHTML = isLoading
-      ? `<span class="material-symbols-outlined" style="font-size: 18px; animation: spin 1s linear infinite;">sync</span><span>${escapeHtml(label)}</span>`
-      : `<span class="material-symbols-outlined" style="font-size: 18px;">verified</span><span>Verify &amp; Mark Resolved</span>`;
+      ? `<svg class="ui-icon icon-spin-md" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg><span>${escapeHtml(label)}</span>`
+      : `<svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 2.4 3.4-.3.9 3.3 2.9 1.8-1.3 3.2 1.3 3.2-2.9 1.8-.9 3.3-3.4-.3L12 22l-2.4-2.4-3.4.3-.9-3.3-2.9-1.8 1.3-3.2-1.3-3.2 2.9-1.8.9-3.3 3.4.3L12 2z"/><path d="m9 12 2 2 4-4"/></svg><span>Verify &amp; Mark Resolved</span>`;
   }
   if (cancelBtn) {
     cancelBtn.disabled = isLoading;
@@ -669,5 +824,7 @@ if (typeof module !== "undefined" && module.exports) {
     submitProof,
     handleProofFileChange,
     renderTaskCard,
+    setupStaffControls,
+    handleTasksContainerClick,
   };
 }

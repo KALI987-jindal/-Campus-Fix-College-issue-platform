@@ -3,33 +3,12 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#f4f6fb">
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
   <title>Maintenance & Ground Staff Workboard — CampusFix</title>
-  <script>
-    (function () {
-      try {
-        var token = localStorage.getItem("campus_fix_token");
-        var userStr = localStorage.getItem("campus_fix_user");
-        var user = userStr ? JSON.parse(userStr) : null;
-        var allowedRoles = ["TECHNICIAN", "SUPERVISOR", "ADMIN"];
-        if (!token || !user) {
-          window.location.replace("index.html");
-          return;
-        }
-        var role = (user.role || "").toUpperCase();
-        if (!allowedRoles.includes(role)) {
-          if (role === "STUDENT") {
-            window.location.replace("student-dashboard.html");
-          } else if (role === "TEACHER" || role === "HOD") {
-            window.location.replace("teacher-dashboard.html");
-          } else {
-            window.location.replace("index.html");
-          }
-        }
-      } catch (e) {
-        window.location.replace("index.html");
-      }
-    })();
-  </script>
+  <meta name="campusfix-allowed-roles" content="TECHNICIAN,SUPERVISOR,ADMIN">
+  <script src="js/theme.js"></script>
+  <script src="js/early-guard.js"></script>
   <!-- Google Fonts: Plus Jakarta Sans & Material Symbols Outlined -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -37,138 +16,152 @@
   <link rel="stylesheet" href="css/style.css">
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/dashboard.css">
-  <style>
-    .tech-kpi-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 1rem;
-      margin-bottom: 1.5rem;
-    }
-    @media (max-width: 900px) {
-      .tech-kpi-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-    @media (max-width: 480px) {
-      .tech-kpi-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-    .tech-card-modern {
-      background: #ffffff;
-      border: 1px solid var(--border);
-      border-radius: var(--radius-lg);
-      padding: 1.25rem 1.4rem;
-      margin-bottom: 1.15rem;
-      box-shadow: var(--shadow-sm);
-      transition: all 0.2s ease;
-      position: relative;
-    }
-    .tech-card-modern:hover {
-      box-shadow: var(--shadow-md);
-      transform: translateY(-1px);
-      border-color: #cbd5e1;
-    }
-    .tech-card-critical {
-      border-left: 5px solid #dc2626 !important;
-      background: linear-gradient(180deg, rgba(254, 242, 242, 0.4) 0%, #ffffff 40%);
-    }
-    .tech-meta-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 0.75rem;
-      background: var(--surface-low);
-      padding: 0.75rem 1rem;
-      border-radius: var(--radius-md);
-      font-size: 0.85rem;
-      margin: 0.85rem 0;
-      border: 1px solid var(--border);
-    }
-    @media (max-width: 720px) {
-      .tech-meta-grid {
-        grid-template-columns: 1fr;
-        gap: 0.4rem;
-      }
-    }
-  </style>
+  <link rel="stylesheet" href="css/utilities.css">
 </head>
-<body style="background: var(--bg-main); min-height: 100vh; display: flex; flex-direction: column;">
-
-  <!-- Sticky Top Navigation (Stitch Civic Collegiate Style) -->
-  <header class="stitch-navbar">
-    <div class="stitch-nav-inner">
-      <!-- Brand Logo -->
-      <a href="technician-workboard.html" class="stitch-nav-brand">
-        <div class="stitch-brand-icon">
-          <span class="material-symbols-outlined" style="font-size: 22px;">handyman</span>
-        </div>
-        <div class="stitch-brand-text">
-          <span class="stitch-brand-title">CampusFix</span>
-          <span class="stitch-brand-subtitle">Ground Operations</span>
-        </div>
-      </a>
-
-      <!-- Navigation Tabs (Stitch Style) -->
-      <nav class="stitch-nav-links" id="techNavTabs">
-        <button class="stitch-nav-link active" id="tabAllTasks" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">assignment</span>
-          <span>Task Queue</span>
-        </button>
-        <button class="stitch-nav-link" id="tabCriticalTasks" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px; color: #dc2626;">emergency</span>
-          <span>Lecture-Critical</span>
-        </button>
-        <button class="stitch-nav-link" id="tabMyTasks" type="button">
-          <span class="material-symbols-outlined" style="font-size: 18px;">person_pin</span>
-          <span id="tabMyTasksLabel">My Assigned</span>
-        </button>
-      </nav>
-
-      <!-- Right Utility Actions -->
-      <div class="stitch-nav-actions">
-        <!-- Live Dot Pill -->
-        <div class="live-badge" style="background: #fef3c7; color: #92400e; padding: 0.35rem 0.75rem; border-radius: var(--radius-full); border: 1px solid #fde68a;">
-          <span class="live-dot" style="background: #f59e0b; box-shadow: 0 0 6px #f59e0b;"></span>
-          <span style="font-size: 0.75rem; font-weight: 700;">FIELD DISPATCH ACTIVE</span>
-        </div>
-
-        <div style="height: 24px; width: 1px; background: var(--border);"></div>
-
-        <!-- Staff Profile Pill -->
-        <div class="stitch-nav-user">
-          <div class="stitch-user-info">
-            <span class="stitch-user-name" id="navUserName">Staff Name</span>
-            <span class="stitch-user-dept" id="navUserDept">Ground Operations</span>
-            <span id="navUserRole" class="badge" style="display: none;">STAFF</span>
+<body class="app-body">
+  <div class="app-shell">
+    <!-- Deep-Navy Collapsible Sidebar -->
+    <aside class="app-sidebar" aria-label="Operations Navigation">
+      <div class="sidebar-brand-row">
+        <a href="technician-workboard.html" class="sidebar-brand-link">
+          <div class="sidebar-brand-mark">
+            <svg class="sidebar-brand-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3l8 3.5v5.2c0 4.6-3.2 8.2-8 9.3-4.8-1.1-8-4.7-8-9.3V6.5L12 3z"></path>
+              <path d="M8.5 12.2l2.3 2.3 4.8-5"></path>
+            </svg>
           </div>
-          <div class="stitch-user-avatar" style="background: #0284c7;">
-            <span class="material-symbols-outlined" style="font-size: 18px;">construction</span>
+          <div class="sidebar-brand-copy">
+            <span class="sidebar-brand-name">CampusFix</span>
+            <span class="sidebar-role-chip stitch-brand-subtitle">Ground Operations</span>
           </div>
-        </div>
-
-        <!-- Logout Button -->
-        <button id="logoutBtn" class="btn btn-outline btn-sm" title="Log out of session">
-          <span class="material-symbols-outlined" style="font-size: 16px;">logout</span>
-          <span style="font-size: 0.8rem;">Logout</span>
+        </a>
+        <button class="sidebar-close-btn" type="button" data-sidebar-close aria-label="Close navigation">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-    </div>
-  </header>
 
-  <main class="container" style="max-width: 1080px; margin: 0 auto; padding: 1.5rem 1.5rem 3rem 1.5rem; flex: 1;">
+      <div class="sidebar-nav-section">
+        <div class="sidebar-section-label">Work Orders</div>
+        <nav class="stitch-nav-links" id="techNavTabs">
+          <button class="stitch-nav-link active" id="tabAllTasks" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9z"/><line x1="9" y1="11" x2="15" y2="11"/><line x1="9" y1="15" x2="13" y2="15"/></svg>
+            <span>Task Queue</span>
+          </button>
+          <button class="stitch-nav-link" id="tabCriticalTasks" type="button">
+            <svg class="ui-icon u-text-danger-hex" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>Lecture-Critical</span>
+          </button>
+          <button class="stitch-nav-link" id="tabMyTasks" type="button">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+            <span id="tabMyTasksLabel">My Assigned</span>
+          </button>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-card">
+          <div class="stitch-user-avatar avatar-sky">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
+          </div>
+          <div class="sidebar-user-meta">
+            <span class="sidebar-user-name" id="sidebarUserName">Field Staff</span>
+            <span class="sidebar-user-role" id="sidebarUserRole">STAFF</span>
+          </div>
+        </div>
+      </div>
+    </aside>
+    <div class="sidebar-backdrop" data-sidebar-close></div>
+
+    <div class="app-main-shell">
+      <header class="app-topbar">
+        <div class="topbar-left">
+          <button class="sidebar-toggle-btn" type="button" data-sidebar-toggle aria-label="Toggle sidebar" aria-expanded="false">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          </button>
+          <div class="topbar-breadcrumb">
+            <span>CampusFix</span>
+            <span>/</span>
+            <span class="topbar-breadcrumb-current">Ground Operations</span>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <div class="live-badge live-badge-amber">
+            <span class="live-dot live-dot-amber"></span>
+            <span class="u-text-075 u-font-bold">FIELD DISPATCH ACTIVE</span>
+          </div>
+
+          <button class="theme-toggle-btn" type="button" data-theme-toggle aria-label="Switch to dark mode" aria-pressed="false" title="Switch to dark mode">
+            <svg class="ui-icon theme-svg-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="ui-icon theme-svg-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg><span class="theme-toggle-icon u-hidden" aria-hidden="true">dark_mode</span><span class="theme-toggle-label" data-theme-label>Dark</span>
+          </button>
+
+          <div class="notif-wrapper">
+            <button class="sidebar-toggle-btn notif-btn" type="button" data-notif-toggle aria-controls="notifPopover" aria-expanded="false" aria-label="Notifications">
+              <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+            </button>
+            <span class="notif-badge notif-badge-count u-hidden" id="notifBadge">0</span>
+            <div class="notif-popover notif-popover-wide" id="notifPopover">
+              <div class="notif-popover-header">
+                <span class="notif-popover-title">Notifications</span>
+                <div class="notif-popover-meta-row">
+                  <span class="chart-card-sub" id="notifUnreadSummary">All caught up</span>
+                  <button type="button" class="notif-mark-all-btn" id="markAllNotificationsBtn" data-collab-action="mark-all-read" disabled>Mark all read</button>
+                </div>
+              </div>
+              <div class="notif-popover-list" id="notifPopoverList">
+                <div class="notif-empty-state">Loading notifications…</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="nav-divider"></div>
+
+          <div class="profile-menu-wrapper">
+            <button class="profile-trigger-btn" type="button" data-profile-toggle aria-controls="profileMenuPanel" aria-expanded="false" aria-label="Account menu">
+              <div class="stitch-user-info">
+                <span class="stitch-user-name" id="navUserName">Staff Name</span>
+                <span class="stitch-user-dept" id="navUserDept">Ground Operations</span>
+                <span id="navUserRole" class="badge u-hidden">STAFF</span>
+              </div>
+              <div class="stitch-user-avatar avatar-sky">
+                <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.3 2.3-2-2 2.3-2.3z"/></svg>
+              </div>
+            </button>
+            <div class="profile-menu-panel" id="profileMenuPanel">
+              <div class="profile-menu-head">
+                <div class="profile-menu-name" id="profileMenuName">Field Staff</div>
+                <div class="profile-menu-meta" id="profileMenuDept">Ground Operations</div>
+                <span class="profile-menu-role" id="profileMenuRole">STAFF</span>
+              </div>
+              <button class="profile-menu-action" type="button" data-theme-toggle>
+                <svg class="ui-icon theme-svg-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg><svg class="ui-icon theme-svg-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/><line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/><line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/><line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/><line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/></svg><span class="theme-toggle-icon u-hidden" aria-hidden="true">dark_mode</span>
+                <span data-theme-label>Dark</span>
+                <span>Theme</span>
+              </button>
+            </div>
+          </div>
+
+          <button id="logoutBtn" class="btn btn-outline btn-sm" title="Log out of session">
+            <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+            <span class="u-text-080 logout-label-text">Logout</span>
+          </button>
+        </div>
+      </header>
+
+      <main class="app-content">
     <!-- Active Role Notice -->
-    <div id="techRoleNotice" style="display: none; background: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe; border-radius: var(--radius-md); padding: 0.75rem 1.25rem; margin-bottom: 1.25rem; font-size: 0.9rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem;">
-      <span class="material-symbols-outlined" style="color: var(--accent-blue);">badge</span>
+    <div class="tech-role-notice" id="techRoleNotice">
+      <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="12" r="2"/><line x1="14" y1="10" x2="18" y2="10"/><line x1="14" y1="14" x2="17" y2="14"/></svg>
       <span id="techRoleNoticeText">Active Ground Staff</span>
     </div>
 
     <!-- Header Section -->
-    <div class="stitch-welcome-row" style="margin-bottom: 1.5rem;">
+    <div class="stitch-welcome-row u-mb-15">
       <div class="stitch-welcome-content">
         <div class="stitch-welcome-badges">
-          <span class="term-badge" style="background: #fef3c7; color: #92400e;">CAMPUS REPAIR &amp; MAINTENANCE</span>
+          <span class="term-badge term-badge-amber">CAMPUS REPAIR &amp; MAINTENANCE</span>
           <span class="live-badge">
-            <span class="live-dot" style="background: #10b981; box-shadow: 0 0 6px #10b981;"></span>
+            <span class="live-dot live-dot-emerald"></span>
             <span>Mobile Photo Proof Engine</span>
           </span>
         </div>
@@ -178,8 +171,8 @@
         </p>
       </div>
       <div>
-        <button class="btn btn-outline" id="refreshTasksBtn" onclick="loadStaffTasks()" type="button" style="display: flex; align-items: center; gap: 0.4rem; padding: 0.65rem 1.1rem; font-weight: 700;">
-          <span class="material-symbols-outlined" style="font-size: 18px;">refresh</span>
+        <button class="btn btn-outline btn-refresh-tasks" id="refreshTasksBtn" type="button">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           <span>Refresh Queue</span>
         </button>
       </div>
@@ -194,7 +187,7 @@
             <div class="kpi-card-number" id="kpiQueueTotal">0</div>
           </div>
           <div class="kpi-card-icon navy">
-            <span class="material-symbols-outlined">assignment</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 2h6v4H9z"/><line x1="9" y1="11" x2="15" y2="11"/><line x1="9" y1="15" x2="13" y2="15"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
@@ -207,15 +200,15 @@
         <div class="kpi-card-top">
           <div>
             <span class="kpi-card-label">Lecture-Critical</span>
-            <div class="kpi-card-number" id="kpiQueueCritical" style="color: #dc2626;">0</div>
+            <div class="kpi-card-number danger" id="kpiQueueCritical">0</div>
           </div>
-          <div class="kpi-card-icon" style="background: #fee2e2; color: #b91c1c;">
-            <span class="material-symbols-outlined">emergency</span>
+          <div class="kpi-card-icon danger">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="12 3 21 19 3 19 12 3"/><line x1="12" y1="10" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
           <span>15-Minute SLA</span>
-          <span class="kpi-status-tag" style="background: #fecaca; color: #991b1b;">Immediate</span>
+          <span class="kpi-status-tag action-needed">Immediate</span>
         </div>
       </div>
 
@@ -226,7 +219,7 @@
             <div class="kpi-card-number blue" id="kpiQueueInProgress">0</div>
           </div>
           <div class="kpi-card-icon blue">
-            <span class="material-symbols-outlined">build_circle</span>
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m14.5 9.5-5 5"/><path d="M10.5 9.5a2.5 2.5 0 0 1 4 2"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
@@ -239,23 +232,54 @@
         <div class="kpi-card-top">
           <div>
             <span class="kpi-card-label">Awaiting Dispatch</span>
-            <div class="kpi-card-number" id="kpiQueueSubmitted" style="color: #d97706;">0</div>
+            <div class="kpi-card-number u-text-amber-dark" id="kpiQueueSubmitted">0</div>
           </div>
-          <div class="kpi-card-icon" style="background: #fef3c7; color: #b45309;">
-            <span class="material-symbols-outlined">pending_actions</span>
+          <div class="kpi-card-icon amber">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
           </div>
         </div>
         <div class="kpi-card-bottom">
           <span>Unassigned Tickets</span>
-          <span class="kpi-status-tag" style="background: #fde68a; color: #78350f;">Needs Tech</span>
+          <span class="kpi-status-tag pending-queue">Needs Tech</span>
         </div>
       </div>
     </div>
 
+    <!-- Operations Insights Strip (Live Queue & Technician Workload) -->
+    <section class="analytics-row" id="staffInsightsRow" aria-label="Queue Insights">
+      <div class="chart-card">
+        <div class="chart-card-head">
+          <h2 class="chart-card-title">
+            <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 14 3-3 3 2 5-6"/></svg>
+            <span>Queue Progress &amp; SLA Health</span>
+          </h2>
+          <span class="chart-card-sub">Live queue</span>
+        </div>
+        <div class="chart-bar-list" id="staffStatusChart">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line"></div>
+        </div>
+      </div>
+
+      <div class="chart-card" id="staffWorkloadCard">
+        <div class="chart-card-head">
+          <h2 class="chart-card-title">
+            <svg class="ui-icon u-text-accent-blue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>Workload &amp; Priority Focus</span>
+          </h2>
+          <span class="chart-card-sub" id="staffWorkloadSub">Active assignments</span>
+        </div>
+        <div class="chart-bar-list" id="staffWorkloadList">
+          <div class="skeleton-line"></div>
+          <div class="skeleton-line"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Search & Filter Toolbar -->
-    <div class="stitch-search-toolbar" style="margin-bottom: 1.5rem;">
+    <div class="stitch-search-toolbar u-mb-15">
       <div class="stitch-search-input-wrapper">
-        <span class="material-symbols-outlined stitch-search-icon">search</span>
+        <svg class="ui-icon stitch-search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
         <input type="text" id="taskSearchInput" class="stitch-search-input" placeholder="Search tasks by title, room, block, or trade...">
       </div>
       <div class="stitch-filter-group">
@@ -277,56 +301,58 @@
     </div>
 
     <!-- Tasks List Container -->
-    <div id="tasksContainer" style="max-width: 100%; margin: 0 auto;">
-      <div style="text-align: center; padding: 3rem; color: var(--secondary);">
-        <span class="material-symbols-outlined" style="font-size: 32px; animation: spin 1.5s linear infinite; margin-bottom: 0.5rem;">sync</span>
+    <div class="u-max-w-full u-mx-auto" id="tasksContainer">
+      <div class="u-text-center u-p-3 u-text-secondary">
+        <svg class="ui-icon icon-spin-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
         <div>Loading maintenance assignments...</div>
       </div>
     </div>
   </main>
+    </div>
+  </div>
 
   <!-- Proof Photo Upload Modal (Preserves All Batch 5C Contracts & Elements) -->
   <div id="proofModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="proofModalTitle">
-    <div class="modal-box" style="border-top: 6px solid #16a34a; max-width: 580px;">
+    <div class="modal-box modal-accent-green modal-box-580">
       <div class="modal-header">
-        <h3 class="modal-title" id="proofModalTitle" style="color: #15803d; display: flex; align-items: center; gap: 0.5rem;">
-          <span class="material-symbols-outlined" style="font-size: 22px;">photo_camera</span>
+        <h3 class="modal-title u-text-green-dark u-flex u-items-center u-gap-sm" id="proofModalTitle">
+          <svg class="ui-icon ui-icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
           <span>Upload Fix Photo Proof</span>
         </h3>
-        <button class="close-btn" onclick="closeProofModal()" type="button" aria-label="Close modal">&times;</button>
+        <button class="close-btn" data-staff-action="close-proof-modal" type="button" aria-label="Close modal">&times;</button>
       </div>
 
-      <p style="font-size: 0.88rem; color: var(--secondary); margin-bottom: 1.25rem; line-height: 1.4;">
+      <p class="modal-intro-copy">
         To ensure institutional transparency and prevent premature closing, submit photo proof demonstrating the completed repair.
       </p>
 
-      <div class="form-group" style="margin-bottom: 1rem;">
-        <label class="form-label" for="proofPhotoFile" style="font-weight: 700; font-size: 0.88rem;">Work Proof Photo (Camera / Gallery)</label>
-        <input type="file" id="proofPhotoFile" class="form-control" accept="image/jpeg,image/png,image/jpg,image/webp" capture="environment" required style="padding: 0.5rem;">
+      <div class="form-group u-mb-1">
+        <label class="form-label u-font-bold u-text-088" for="proofPhotoFile">Work Proof Photo (Camera / Gallery)</label>
+        <input type="file" id="proofPhotoFile" class="form-control u-p-05" accept="image/jpeg,image/png,image/jpg,image/webp" capture="environment" required>
         <input type="hidden" id="proofPhotoUrl" value="">
-        <div class="form-hint" style="font-size: 0.75rem; color: var(--secondary); margin-top: 0.35rem;">
+        <div class="form-hint u-text-075 u-text-secondary u-mt-035">
           Accepted formats: JPG, JPEG, PNG, WEBP (Max 10 MB). On smartphones, opens camera directly.
         </div>
       </div>
 
       <!-- Live Photo Preview -->
-      <div id="proofPreviewContainer" style="display: none; margin-bottom: 1rem; text-align: center; background: var(--surface-low); padding: 0.75rem; border-radius: var(--radius-md); border: 1px solid var(--border);">
-        <img id="proofPreviewImg" src="" alt="Proof Preview" style="max-width: 100%; max-height: 200px; border-radius: var(--radius-md); border: 1px solid var(--border); object-fit: contain;">
-        <div id="proofFileInfo" style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.35rem; font-weight: 600;"></div>
+      <div class="u-hidden proof-preview-box" id="proofPreviewContainer">
+        <img class="proof-preview-img" id="proofPreviewImg" src="" alt="Proof Preview">
+        <div class="u-text-080 u-text-muted u-mt-035 u-font-semibold" id="proofFileInfo"></div>
       </div>
 
       <!-- Feedback / Status / Error Banner -->
-      <div id="proofStatusMessage" style="display: none; padding: 0.65rem 0.9rem; border-radius: var(--radius-sm); margin-bottom: 1rem; font-size: 0.85rem; font-weight: 600;"></div>
+      <div class="u-hidden proof-status-msg" id="proofStatusMessage"></div>
 
-      <div class="form-group" style="margin-bottom: 1.25rem;">
-        <label class="form-label" for="proofNote" style="font-weight: 700; font-size: 0.88rem;">Resolution Summary Note</label>
-        <input type="text" id="proofNote" class="form-control" placeholder="e.g. Replaced burnt fuse / tightened pipe coupling" required style="font-size: 0.88rem;">
+      <div class="form-group u-mb-125">
+        <label class="form-label u-font-bold u-text-088" for="proofNote">Resolution Summary Note</label>
+        <input type="text" id="proofNote" class="form-control u-text-088" placeholder="e.g. Replaced burnt fuse / tightened pipe coupling" required>
       </div>
 
-      <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.5rem;">
-        <button type="button" class="btn btn-outline" id="cancelProofBtn" onclick="closeProofModal()">Cancel</button>
-        <button type="button" class="btn btn-success" id="submitProofBtn" onclick="submitProof()" style="display: flex; align-items: center; gap: 0.4rem; font-weight: 700;">
-          <span class="material-symbols-outlined" style="font-size: 18px;">verified</span>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-outline" id="cancelProofBtn" data-staff-action="close-proof-modal">Cancel</button>
+        <button type="button" class="btn btn-success btn-inline-icon u-font-bold" id="submitProofBtn">
+          <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.4 2.4 3.4-.3.9 3.3 2.9 1.8-1.3 3.2 1.3 3.2-2.9 1.8-.9 3.3-3.4-.3L12 22l-2.4-2.4-3.4.3-.9-3.3-2.9-1.8 1.3-3.2-1.3-3.2 2.9-1.8.9-3.3 3.4.3L12 2z"/><path d="m9 12 2 2 4-4"/></svg>
           <span>Verify &amp; Mark Resolved</span>
         </button>
       </div>
@@ -336,9 +362,39 @@
   <!-- Toast Notification Container -->
   <div id="toastContainer" class="stitch-toast-container" aria-live="polite" aria-atomic="true"></div>
 
+  <!-- Shared Issue Discussion & Detail Modal -->
+  <div id="issueDiscussionModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="discussionModalTitle">
+    <div class="modal-box discussion-modal-box">
+      <div class="modal-header u-m-0">
+        <h3 class="modal-title" id="discussionModalTitle">Issue Discussion</h3>
+        <button class="close-btn" type="button" data-collab-action="close-discussion" aria-label="Close discussion">&times;</button>
+      </div>
+      <div id="discussionIssueSummary" class="discussion-issue-summary"></div>
+      <div class="discussion-section-head">
+        <span>Activity &amp; Comments</span>
+        <span class="chart-card-sub" id="discussionCommentsCount">0 messages</span>
+      </div>
+      <div id="discussionCommentsList" class="comment-list"></div>
+      <div id="discussionFeedback" class="discussion-feedback u-hidden" role="status"></div>
+      <form id="discussionCommentForm" class="comment-composer">
+        <label class="form-label u-m-0" for="discussionCommentInput">Add a comment</label>
+        <textarea id="discussionCommentInput" class="form-control" rows="3" maxlength="2000" placeholder="Share an update, question, or clarification…"></textarea>
+        <div class="comment-composer-footer">
+          <label id="discussionStaffNoteRow" class="comment-staff-toggle u-hidden">
+            <input type="checkbox" id="discussionStaffOnlyCheckbox">
+            <span>Internal staff-only note</span>
+          </label>
+          <button type="submit" id="discussionSubmitBtn" class="btn btn-primary btn-sm">Post Comment</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Scripts -->
   <script src="js/api.js"></script>
   <script src="js/auth.js"></script>
+  <script src="js/collaboration.js"></script>
+  <script src="js/workspace.js"></script>
   <script src="js/staff.js"></script>
 </body>
 </html>
