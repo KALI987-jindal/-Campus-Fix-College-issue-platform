@@ -1,6 +1,7 @@
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy import desc
 
 from ..database import get_db
@@ -10,6 +11,11 @@ from ..schemas.suggestion import (
     SuggestionCreate, SuggestionOut, SuggestionStatusUpdate
 )
 from ..services.auth_service import get_current_user, require_roles
+from ..services.rate_limit_service import (
+    staff_mutation_rate_limit,
+    suggestion_create_rate_limit,
+    upvote_rate_limit,
+)
 
 router = APIRouter(prefix="/api/v1/suggestions", tags=["Student & Campus Suggestions"])
 
@@ -52,7 +58,7 @@ def list_suggestions(
     suggestions = query.order_by(desc(Suggestion.upvotes_count), desc(Suggestion.created_at)).all()
     return [enrich_suggestion(s, current_user.id) for s in suggestions]
 
-@router.post("", response_model=SuggestionOut)
+@router.post("", response_model=SuggestionOut, dependencies=[Depends(suggestion_create_rate_limit)])
 def create_suggestion(
     sugg_in: SuggestionCreate,
     current_user: User = Depends(get_current_user),
@@ -73,7 +79,7 @@ def create_suggestion(
     db.refresh(suggestion)
     return enrich_suggestion(suggestion, current_user.id)
 
-@router.post("/{suggestion_id}/upvote")
+@router.post("/{suggestion_id}/upvote", dependencies=[Depends(upvote_rate_limit)])
 def toggle_suggestion_upvote(
     suggestion_id: int,
     current_user: User = Depends(get_current_user),
@@ -99,10 +105,17 @@ def toggle_suggestion_upvote(
         suggestion.upvotes_count += 1
         upvoted = True
 
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(
+            status_code=409,
+            detail="Upvote state changed concurrently; please retry",
+        )
     return {"suggestion_id": suggestion.id, "upvotes_count": suggestion.upvotes_count, "upvoted": upvoted}
 
-@router.put("/{suggestion_id}/status", response_model=SuggestionOut)
+@router.put("/{suggestion_id}/status", response_model=SuggestionOut, dependencies=[Depends(staff_mutation_rate_limit)])
 def update_suggestion_status(
     suggestion_id: int,
     status_in: SuggestionStatusUpdate,

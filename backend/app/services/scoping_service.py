@@ -1,5 +1,5 @@
 from sqlalchemy.orm import Session, Query
-from sqlalchemy import or_, and_
+from sqlalchemy import or_, and_, false
 from ..models.issue import Issue
 from ..models.user import User
 
@@ -26,16 +26,20 @@ def apply_scoping_filter(query: Query, current_user: User, scope_view: str = "AL
         return query
 
     # 2. Supervisors & Ground Technicians
-    if role in ["SUPERVISOR", "TECHNICIAN"]:
-        # Technicians see tickets assigned to them or within their trade specialty
-        if role == "TECHNICIAN" and current_user.trade_specialty:
+    if role == "SUPERVISOR":
+        return query
+
+    if role == "TECHNICIAN":
+        # Technicians only see tickets explicitly assigned to them, or (if a trade is set) within their trade specialty
+        trade = current_user.trade_specialty.strip().upper() if current_user.trade_specialty else ""
+        if trade:
             return query.filter(
                 or_(
                     Issue.assigned_technician_id == current_user.id,
-                    Issue.service_trade == current_user.trade_specialty
+                    Issue.service_trade == trade
                 )
             )
-        return query
+        return query.filter(Issue.assigned_technician_id == current_user.id)
 
     # 3. Students
     if role == "STUDENT":
@@ -86,4 +90,5 @@ def apply_scoping_filter(query: Query, current_user: User, scope_view: str = "AL
             )
         )
 
-    return query
+    # Fail closed for any unrecognized or invalid role
+    return query.filter(false())

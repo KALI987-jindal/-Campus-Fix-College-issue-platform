@@ -1,5 +1,5 @@
 from datetime import datetime
-from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Text, Boolean, DateTime, ForeignKey, UniqueConstraint
 from sqlalchemy.orm import relationship
 from ..database import Base
 
@@ -23,6 +23,9 @@ class Suggestion(Base):
 
 class SuggestionUpvote(Base):
     __tablename__ = "suggestion_upvotes"
+    __table_args__ = (
+        UniqueConstraint("suggestion_id", "user_id", name="uq_suggestion_upvote_user"),
+    )
 
     id = Column(Integer, primary_key=True, index=True)
     suggestion_id = Column(Integer, ForeignKey("suggestions.id"), nullable=False)
