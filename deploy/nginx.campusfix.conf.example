@@ -1,0 +1,78 @@
+# CampusFix Production Reverse Proxy Example (Nginx)
+# ------------------------------------------------------------------------------
+# Serves static frontend assets directly over HTTPS and proxies /api/ and
+# /uploads/ to the FastAPI backend on the SAME ORIGIN so HttpOnly cookies,
+# SameSite=Lax, X-CSRF-Token, and connect-src 'self' work cleanly.
+#
+# Replace:
+#   - portal.campus.edu with your production domain
+#   - TLS certificate paths with your real certificates
+#   - /var/www/campusfix/frontend with the deployed frontend directory path
+
+upstream campusfix_backend {
+    server 127.0.0.1:8000;
+    keepalive 32;
+}
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name portal.campus.edu;
+
+    # Force HTTPS for all traffic
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name portal.campus.edu;
+
+    ssl_certificate     /etc/letsencrypt/live/portal.campus.edu/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/portal.campus.edu/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+
+    root /var/www/campusfix/frontend;
+    index index.html;
+
+    # Match backend upload limit (10 MB images + multipart overhead)
+    client_max_body_size 12m;
+
+    # Proxy backend API requests (FastAPI sets security headers + X-Request-ID)
+    location /api/ {
+        proxy_pass http://campusfix_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Request-ID $request_id;
+    }
+
+    # Proxy authenticated proof/issue upload downloads (never expose uploads directly)
+    location /uploads/ {
+        proxy_pass http://campusfix_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Request-ID $request_id;
+    }
+
+    # Serve static HTML and assets with matching security headers + Report-Only CSP.
+    # Static files bypass FastAPI middleware, so Nginx must attach these headers here.
+    location / {
+        try_files $uri $uri/ =404;
+
+        add_header Strict-Transport-Security "max-age=31536000" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "DENY" always;
+        add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+        add_header Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'" always;
+    }
+}

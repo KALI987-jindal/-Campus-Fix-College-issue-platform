@@ -1,0 +1,35 @@
+# CampusFix Production Reverse Proxy Example (Caddy)
+# ------------------------------------------------------------------------------
+# Caddy automatically provisions HTTPS TLS certificates and redirects HTTP -> HTTPS.
+# Replace portal.campus.edu and /var/www/campusfix/frontend with your values.
+
+portal.campus.edu {
+    encode gzip
+
+    @backend {
+        path /api/* /uploads/*
+    }
+
+    handle @backend {
+        reverse_proxy 127.0.0.1:8000 {
+            header_up Host {host}
+            header_up X-Real-IP {remote_host}
+            header_up X-Forwarded-Proto {scheme}
+            header_up X-Forwarded-Host {host}
+        }
+    }
+
+    handle {
+        root * /var/www/campusfix/frontend
+        file_server
+
+        header {
+            Strict-Transport-Security "max-age=31536000"
+            X-Content-Type-Options "nosniff"
+            Referrer-Policy "strict-origin-when-cross-origin"
+            X-Frame-Options "DENY"
+            Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+            Content-Security-Policy-Report-Only "default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        }
+    }
+}

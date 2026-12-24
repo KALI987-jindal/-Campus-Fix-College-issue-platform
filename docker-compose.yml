@@ -1,0 +1,117 @@
+# CampusFix Production-Like Local Stack (NOT auto-deployed; requires explicit secrets in shell/.env)
+#
+# Secure defaults:
+#   - COOKIE_SECURE defaults to 1 (HTTPS required).
+#   - For local plain-HTTP testing on http://127.0.0.1:8080 ONLY, set COOKIE_SECURE=0 explicitly.
+#     NEVER set COOKIE_SECURE=0 on public, staging, or HTTPS deployments.
+#   - On public deployments, override CORS_ALLOWED_ORIGINS, ALLOWED_HOSTS (retaining 127.0.0.1:8000
+#     for the container HEALTHCHECK), and narrow TRUSTED_PROXY_IPS to your reverse proxy IP/subnet.
+#   - Redis has no password configured and MUST remain unpublished on the private Docker network.
+#
+# Local HTTP testing usage (PowerShell):
+#   $env:SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+#   $env:POSTGRES_PASSWORD = python -c "import secrets; print(secrets.token_hex(16))"
+#   $env:COOKIE_SECURE = "0"   # Local plain-HTTP http://127.0.0.1:8080 testing ONLY
+#   docker compose up --build -d
+#   docker compose exec backend alembic upgrade head
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: campusfix
+      POSTGRES_USER: campusfix
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD before starting}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U campusfix -d campusfix"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: production
+      CAMPUS_FIX_DEMO: "0"
+      ALLOW_STAFF_SELF_REGISTRATION: "0"
+      ALLOW_NON_BROWSER_BEARER_TOKEN: "0"
+      AUTO_CREATE_DB_SCHEMA: "false"
+      ENABLE_API_DOCS: "false"
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (>=32 bytes) before starting}
+      DATABASE_URL: postgresql+psycopg://campusfix:${POSTGRES_PASSWORD}@postgres:5432/campusfix
+      UPLOAD_DIR: /data/uploads
+      REDIS_URL: redis://redis:6379/0
+      RATE_LIMIT_BACKEND: redis
+      RATE_LIMIT_FAIL_CLOSED_AUTH: "true"
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost:8080,127.0.0.1:8080,backend:8000,127.0.0.1:8000}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.16.0.0/12}
+      COOKIE_SECURE: ${COOKIE_SECURE:-1}
+      COOKIE_SAMESITE: lax
+      SLA_MONITOR_ENABLED: "false"
+    volumes:
+      - uploads_data:/data/uploads
+
+  sla-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "app.sla_worker"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      backend:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: production
+      CAMPUS_FIX_DEMO: "0"
+      AUTO_CREATE_DB_SCHEMA: "false"
+      SLA_WORKER_ENABLED: "true"
+      SLA_POLL_INTERVAL_SECONDS: "60"
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY (>=32 bytes) before starting}
+      DATABASE_URL: postgresql+psycopg://campusfix:${POSTGRES_PASSWORD}@postgres:5432/campusfix
+    deploy:
+      replicas: 1
+    healthcheck:
+      disable: true
+
+  web:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./frontend:/usr/share/nginx/html:ro
+      - ./deploy/nginx.docker.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  pg_data:
+  redis_data:
+  uploads_data:
