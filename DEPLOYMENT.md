@@ -53,7 +53,14 @@ Content-Security-Policy-Report-Only: default-src 'self'; script-src 'self'; styl
 
 ## 3. Required Production Backend Environment Settings
 
-Use `backend/.env` (never commit `.env`):
+> **Important (`.env` is NOT auto-loaded):** `python-dotenv` is not installed, and neither FastAPI (`app.main`), Alembic, `app.sla_worker`, nor `app.bootstrap` parses `backend/.env` automatically. Inject these variables directly into the process environment via:
+> - **Bash:** `export KEY=value` (or `set -a; source /path/to/secure.env; set +a`)
+> - **PowerShell:** `$env:KEY = "value"`
+> - **`systemd`:** `EnvironmentFile=/etc/campusfix/backend.env` in the unit file
+> - **Docker Compose:** `env_file:` or `environment:` entries
+> - **Cloud / Kubernetes:** Platform secret managers / Secret env injection
+
+Store any environment file outside the web root with restricted permissions (`0600`) and never commit it to Git:
 
 ```dotenv
 CAMPUS_FIX_DEMO=0
@@ -193,18 +200,74 @@ SLA_WORKER_ENABLED=true python -m app.sla_worker
 
 ---
 
+### D. Secure First-Admin & Department Bootstrap (After Migrations, Before Traffic)
+
+Run `python -m app.bootstrap` **after** `python -m alembic upgrade head` reaches revision `0005_notifications` and **before** exposing the site to users. Ensure `SECRET_KEY` is already injected into the shell environment.
+
+`app.bootstrap` enforces an explicit target (`--sqlite-path` or `--database-url`, never reading `DATABASE_URL`), accepts only SQLite or PostgreSQL dialects, verifies revision `0005_notifications` read-only, displays the target (PostgreSQL username visible, password and non-allowlisted query values masked), requires interactive `[y/N]` confirmation, collects admin passwords strictly via hidden `getpass` prompts (no `--password` flag), refuses duplicates/role escalation, and never runs on server startup. Use uppercase `[A-Z0-9_-]` department codes (for clean compatibility with broadcast scopes) and percent-encode reserved characters (`@`, `:`, `/`, `?`, `#`, `%`) in PostgreSQL DSN passwords.
+
+**SQLite example (single-instance deployment — Bash):**
+```bash
+cd backend
+python -m app.bootstrap create-department \
+  --sqlite-path campus_fix.db \
+  --name "Computer Science" \
+  --code CSE \
+  --building-name "Block A"
+
+python -m app.bootstrap create-admin \
+  --sqlite-path campus_fix.db \
+  --full-name "Dean Admin" \
+  --email admin@campus.edu
+```
+
+**PostgreSQL example (multi-worker production — Bash; staging/live runtime verification required):**
+```bash
+cd backend
+python -m app.bootstrap create-department \
+  --database-url "$DATABASE_URL" \
+  --name "Computer Science" \
+  --code CSE \
+  --building-name "Block A"
+
+python -m app.bootstrap create-admin \
+  --database-url "$DATABASE_URL" \
+  --full-name "Dean Admin" \
+  --email admin@campus.edu
+```
+
+**PowerShell note (`$env:DATABASE_URL`):**
+```powershell
+cd backend
+python -m app.bootstrap create-department `
+  --database-url $env:DATABASE_URL `
+  --name "Computer Science" `
+  --code CSE `
+  --building-name "Block A"
+
+python -m app.bootstrap create-admin `
+  --database-url $env:DATABASE_URL `
+  --full-name "Dean Admin" `
+  --email admin@campus.edu
+```
+
+*(Once the first `ADMIN` exists, provision additional `TEACHER`, `HOD`, `SUPERVISOR`, `TECHNICIAN`, and `ADMIN` accounts through authenticated `POST /api/v1/admin/users`. Create departments first because `TEACHER` and `HOD` require `academic_department_id`.)*
+
+---
+
 ## 7. Pre-Deployment Checklist
 
 1. Run read-only migration preflight, back up the database, and execute `python -m alembic upgrade head` from `backend/`.
-2. Start backend web workers behind the reverse proxy without `--reload` (`SLA_MONITOR_ENABLED=false`):
+2. Bootstrap the initial `ADMIN` user (and any required departments) with `python -m app.bootstrap` before serving traffic.
+3. Start backend web workers behind the reverse proxy without `--reload` (`SLA_MONITOR_ENABLED=false`):
    ```bash
    cd backend
    python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 2
    ```
-3. Start the **single** dedicated SLA worker process (`SLA_WORKER_ENABLED=true`):
+4. Start the **single** dedicated SLA worker process (`SLA_WORKER_ENABLED=true`):
    ```bash
    cd backend
    SLA_WORKER_ENABLED=true python -m app.sla_worker
    ```
-4. Verify `/api/v1/health` returns `schema_ready: true` and `alembic_tracked: true`.
-5. Verify HTTPS redirect, `Strict-Transport-Security`, `Content-Security-Policy-Report-Only`, `X-Request-ID`, cookie login, `X-CSRF-Token` mutations, and protected `/uploads/` blob viewing in a live browser before switching CSP from Report-Only to Enforcing.
+5. Verify `/api/v1/health` returns `schema_ready: true` and `alembic_tracked: true`.
+6. Verify HTTPS redirect, `Strict-Transport-Security`, `Content-Security-Policy-Report-Only`, `X-Request-ID`, cookie login, `X-CSRF-Token` mutations, and protected `/uploads/` blob viewing in a live browser before switching CSP from Report-Only to Enforcing.

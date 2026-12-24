@@ -17,22 +17,54 @@
 
 ---
 
+## Prerequisites
+
+- **Python 3.10+** required (**Python 3.12** recommended; matches `backend/Dockerfile`).
+- **Node.js 18.19+ / 20+** (optional; used only for the built-in `node --test` frontend suite — no `npm install` needed).
+- **PostgreSQL driver** (optional, for multi-worker production): install `backend/requirements-postgres.txt` (`psycopg[binary]>=3.1.0`).
+
+---
+
 ## Local Application Startup
 
-### 1. Backend (FastAPI)
+> **Important (`.env` is NOT auto-loaded):** `python-dotenv` is not installed in `backend/requirements.txt`, and neither `app.main`, `alembic`, `app.sla_worker`, nor `app.bootstrap` reads `backend/.env` automatically. Creating `backend/.env` alone will fail with `RuntimeError: SECRET_KEY environment variable is not set`. Always export required variables in your shell session (or inject them through your process supervisor/container runtime).
+
+### 1. Backend (FastAPI) — Normal Local HTTP Development
+
+**PowerShell:**
 ```powershell
 cd backend
 python -m pip install -r requirements.txt
-Copy-Item .env.example .env
-# Generate a strong secret and paste it into SECRET_KEY inside backend/.env
-python -c "import secrets; print(secrets.token_hex(32))"
-```
-Run Alembic migrations (explicitly required — `AUTO_CREATE_DB_SCHEMA` defaults to `false`):
-```powershell
+
+$env:SECRET_KEY = python -c "import secrets; print(secrets.token_hex(32))"
+$env:ENVIRONMENT = "development"
+$env:CAMPUS_FIX_DEMO = "0"
+$env:AUTO_CREATE_DB_SCHEMA = "false"
+$env:DATABASE_URL = "sqlite:///./campus_fix.db"
+$env:CORS_ALLOWED_ORIGINS = "http://127.0.0.1:3000,http://localhost:3000"
+$env:ALLOWED_HOSTS = "127.0.0.1:8000,localhost:8000"
+$env:COOKIE_SECURE = "0"   # Plain-HTTP local loopback ONLY; never set 0 in production
+
+# Create/upgrade schema explicitly (AUTO_CREATE_DB_SCHEMA defaults to false)
 python -m alembic upgrade head
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
-Start the backend server:
-```powershell
+
+**Bash:**
+```bash
+cd backend
+python -m pip install -r requirements.txt
+
+export SECRET_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export ENVIRONMENT=development
+export CAMPUS_FIX_DEMO=0
+export AUTO_CREATE_DB_SCHEMA=false
+export DATABASE_URL=sqlite:///./campus_fix.db
+export CORS_ALLOWED_ORIGINS=http://127.0.0.1:3000,http://localhost:3000
+export ALLOWED_HOSTS=127.0.0.1:8000,localhost:8000
+export COOKIE_SECURE=0   # Plain-HTTP local loopback ONLY; never set 0 in production
+
+python -m alembic upgrade head
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
@@ -41,18 +73,64 @@ python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 $env:SLA_WORKER_ENABLED = "true"
 python -m app.sla_worker
 ```
+```bash
+SLA_WORKER_ENABLED=true python -m app.sla_worker
+```
 
-### 2. Frontend (Static HTML/CSS/JS)
+### 2. First Admin & Department Bootstrap (Fresh Database)
+
+Public registration defaults to `STUDENT` only, there is no `POST /api/v1/departments` HTTP endpoint, and `POST /api/v1/admin/users` requires an existing `ADMIN`. After `python -m alembic upgrade head` (revision `0005_notifications`), bootstrap manually with `SECRET_KEY` exported in your shell:
+
+**PowerShell:**
+```powershell
+cd backend
+# Optional: create a department first (use uppercase [A-Z0-9_-] codes; required before TEACHER/HOD via /api/v1/admin/users)
+python -m app.bootstrap create-department `
+  --sqlite-path campus_fix.db `
+  --name "Computer Science" `
+  --code CSE `
+  --building-name "Block A"
+
+# Create the first ADMIN user (password is prompted securely via getpass; never pass --password)
+python -m app.bootstrap create-admin `
+  --sqlite-path campus_fix.db `
+  --full-name "Dean Admin" `
+  --email admin@campus.edu
+```
+
+**Bash:**
+```bash
+cd backend
+python -m app.bootstrap create-department \
+  --sqlite-path campus_fix.db \
+  --name "Computer Science" \
+  --code CSE \
+  --building-name "Block A"
+
+python -m app.bootstrap create-admin \
+  --sqlite-path campus_fix.db \
+  --full-name "Dean Admin" \
+  --email admin@campus.edu
+```
+
+When using `--database-url` with PostgreSQL, percent-encode reserved characters (such as `@`, `:`, `/`, `?`, `#`, `%`) inside the password component. `app.bootstrap` requires an explicit `--sqlite-path` or `--database-url`, accepts only SQLite or PostgreSQL dialects, verifies Alembic revision `0005_notifications` read-only, displays the masked target, asks for interactive `[y/N]` confirmation, refuses duplicate emails/department codes, and never runs automatically during app startup.
+
+### 3. Frontend (Static HTML/CSS/JS)
 ```powershell
 cd frontend
 python -m http.server 3000 --bind 127.0.0.1
 ```
 Open `http://127.0.0.1:3000/index.html`.
 
-### 3. Local Demo Mode (Sample Data Only)
-> **Important:** Demo databases and demo accounts contain **fictional sample data created solely for local testing and demonstrations** — they are **not** verified real campus complaint data. Demo credentials are stored locally in Git-ignored `DEMO_CREDENTIALS.md` and must never be used or enabled in production.
+### 4. Fresh vs. Demo vs. Production Databases
 
-Set `CAMPUS_FIX_DEMO=1` only for isolated local demos/presentations (`CAMPUS_FIX_DEMO=0` is required for production). Public registration defaults to `STUDENT` only unless staff self-registration is explicitly enabled via `ALLOW_STAFF_SELF_REGISTRATION`.
+| Mode | Database Target | Notes |
+| :--- | :--- | :--- |
+| **Fresh local dev (`CAMPUS_FIX_DEMO=0`)** | `backend/campus_fix.db` (or `DATABASE_URL`) | Created empty by `python -m alembic upgrade head`. Bootstrap your own admin/departments via `app.bootstrap`. A fresh Git clone contains **no** SQLite DB files or uploads. |
+| **Local demo (`CAMPUS_FIX_DEMO=1`)** | `backend/campus_fix_demo.db` | Contains **fictional sample data created solely for local testing and demonstrations** — not real campus complaint data. Not tracked in Git; defaults `CORS_ALLOWED_ORIGINS`, `ALLOWED_HOSTS`, and `COOKIE_SECURE=0` for local loopback. Refuses `DATABASE_URL` pointing at `campus_fix.db`. Demo credentials (if created locally) live in Git-ignored `DEMO_CREDENTIALS.md` and must never be used in production. |
+| **Production (`CAMPUS_FIX_DEMO=0`)** | PostgreSQL (`DATABASE_URL=postgresql+psycopg://...`) recommended | Requires `ENVIRONMENT=production`, `COOKIE_SECURE=1`, strong `SECRET_KEY` (>=32 bytes), explicit `CORS_ALLOWED_ORIGINS` and `ALLOWED_HOSTS`, `AUTO_CREATE_DB_SCHEMA=false`, and Redis rate limiting for multi-worker deployments. |
+
+Public registration defaults to `STUDENT` only unless staff self-registration is explicitly enabled via `ALLOW_STAFF_SELF_REGISTRATION`.
 
 ---
 
@@ -82,7 +160,7 @@ Set `CAMPUS_FIX_DEMO=1` only for isolated local demos/presentations (`CAMPUS_FIX
 
 ```powershell
 # Backend tests (uses isolated in-memory / tmp_path SQLite databases)
-python -m pytest backend/tests --ignore=backend/tests/test_demo_environment.py -q
+python -m pytest backend/tests -q
 
 # Frontend tests (Node built-in test runner)
 node --test --test-concurrency=1 frontend/tests/*.test.js
@@ -94,7 +172,7 @@ node --test --test-concurrency=1 frontend/tests/*.test.js
 
 - **Unverified external runtimes locally:** Docker (`Dockerfile`, `docker-compose.yml`), live PostgreSQL 16 integration, and live Redis 7 Lua sliding-window rate limiting could not be executed on the local Windows dev host because Docker, WSL, PostgreSQL, Redis, and Nginx are not installed there. Run those checks on a Docker host or private staging VPS before public launch.
 - **Announcements model:** Supports active campus-wide and department-code notices (`CAMPUS_WIDE` or department code). Expiry timestamps and role-targeted announcement columns are not yet implemented (would require an approved Alembic migration).
-- **Offline font assets:** External Google Fonts stylesheets fail gracefully to local system fonts when offline; UI icons use offline-safe inline SVGs.
+- **External fonts & icons:** All five HTML pages load `Plus Jakarta Sans` from Google Fonts (`https://fonts.googleapis.com`), and `frontend/index.html` also loads `Material Symbols Outlined` alongside offline-safe inline SVGs (`favicon.svg`, brand shield logo). External stylesheets fail gracefully to local system fonts when offline.
 - **Notifications materialization:** Notification rows persist durably in the `notifications` table (`0005_notifications`) and are materialized idempotently when each user loads/polls notifications (`sync-on-read`).
 - **CSP mode:** Security headers ship with `Content-Security-Policy-Report-Only` until staging browser verification confirms zero violations; promote to enforcing `Content-Security-Policy` afterward.
 
