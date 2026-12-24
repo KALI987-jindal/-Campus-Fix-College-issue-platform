@@ -23,9 +23,8 @@ global.window = {
   location: mockLocation
 };
 
-// Mock ApiClient to use global localStorage
+// Mock ApiClient to use global localStorage display cache (no localStorage JWT)
 global.ApiClient = {
-  getToken: () => global.localStorage.getItem("campus_fix_token"),
   getUser: () => {
     const s = global.localStorage.getItem("campus_fix_user");
     return s ? JSON.parse(s) : null;
@@ -77,14 +76,14 @@ describe("Admin Dashboard Auth Guard (checkAdminAuthGuard)", () => {
     mockLocation.href = "";
   });
 
-  test("Redirects unauthenticated user (no token or user) to index.html", () => {
+  test("Redirects unauthenticated user (no user cache) to index.html", () => {
     setSession(null, null);
     const allowed = checkAdminAuthGuard();
     assert.strictEqual(allowed, false);
     assert.strictEqual(mockLocation.href, "index.html");
   });
 
-  test("Redirects unauthenticated user (token but missing user) to index.html", () => {
+  test("Redirects unauthenticated user (stale token key but missing user) to index.html", () => {
     setSession("jwt_mock_token", null);
     const allowed = checkAdminAuthGuard();
     assert.strictEqual(allowed, false);
@@ -204,19 +203,121 @@ describe("Technician Workboard Auth Guard (checkTechnicianAuthGuard)", () => {
   });
 });
 
-describe("HTML Inline Early Head Guards", () => {
-  test("admin-dashboard.html includes inline head script checking allowed roles", () => {
+describe("HTML External Early Head Guards (early-guard.js)", () => {
+  const { runEarlyRoleGuard } = require("../js/early-guard.js");
+
+  test("admin-dashboard.html loads external early-guard.js with allowed roles meta tag and zero inline scripts", () => {
     const htmlPath = path.resolve(__dirname, "../admin-dashboard.html");
     const html = fs.readFileSync(htmlPath, "utf8");
-    assert.ok(html.includes("allowedRoles = [\"ADMIN\", \"HOD\", \"SUPERVISOR\"]"));
-    assert.ok(html.includes("window.location.replace(\"index.html\")"));
+    assert.ok(html.includes('<meta name="campusfix-allowed-roles" content="ADMIN,HOD,SUPERVISOR">'));
+    assert.ok(html.includes('<script src="js/early-guard.js"></script>'));
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "Must not contain inline <script> blocks");
+    assert.ok(!html.includes("campus_fix_token"));
   });
 
-  test("technician-workboard.html includes inline head script checking allowed roles", () => {
+  test("technician-workboard.html loads external early-guard.js with allowed roles meta tag and zero inline scripts", () => {
     const htmlPath = path.resolve(__dirname, "../technician-workboard.html");
     const html = fs.readFileSync(htmlPath, "utf8");
-    assert.ok(html.includes("allowedRoles = [\"TECHNICIAN\", \"SUPERVISOR\", \"ADMIN\"]"));
-    assert.ok(html.includes("window.location.replace(\"index.html\")"));
+    assert.ok(html.includes('<meta name="campusfix-allowed-roles" content="TECHNICIAN,SUPERVISOR,ADMIN">'));
+    assert.ok(html.includes('<script src="js/early-guard.js"></script>'));
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "Must not contain inline <script> blocks");
+    assert.ok(!html.includes("campus_fix_token"));
+  });
+
+  test("student-dashboard.html loads external early-guard.js with STUDENT allowed role and zero inline scripts", () => {
+    const htmlPath = path.resolve(__dirname, "../student-dashboard.html");
+    const html = fs.readFileSync(htmlPath, "utf8");
+    assert.ok(html.includes('<meta name="campusfix-allowed-roles" content="STUDENT">'));
+    assert.ok(html.includes('<script src="js/early-guard.js"></script>'));
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "Must not contain inline <script> blocks");
+    assert.ok(!html.includes("campus_fix_token"));
+  });
+
+  test("teacher-dashboard.html loads external early-guard.js with TEACHER,HOD,ADMIN roles and zero inline scripts", () => {
+    const htmlPath = path.resolve(__dirname, "../teacher-dashboard.html");
+    const html = fs.readFileSync(htmlPath, "utf8");
+    assert.ok(html.includes('<meta name="campusfix-allowed-roles" content="TEACHER,HOD,ADMIN">'));
+    assert.ok(html.includes('<script src="js/early-guard.js"></script>'));
+    assert.ok(!/<script(?![^>]*\bsrc=)[^>]*>/i.test(html), "Must not contain inline <script> blocks");
+    assert.ok(!html.includes("campus_fix_token"));
+  });
+
+  test("runEarlyRoleGuard enforces student and teacher dashboard boundaries before body render", () => {
+    let replacedUrl = "";
+    const makeDoc = (roles) => ({
+      querySelector: (sel) =>
+        sel === 'meta[name="campusfix-allowed-roles"]'
+          ? { getAttribute: (attr) => (attr === "content" ? roles : null) }
+          : null,
+    });
+    const fakeWin = {
+      location: {
+        replace: (url) => {
+          replacedUrl = url;
+        },
+      },
+    };
+
+    // Unauthenticated on student-dashboard redirects to index.html
+    setSession(null, null);
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("STUDENT"), fakeWin, global.localStorage), false);
+    assert.strictEqual(replacedUrl, "index.html");
+
+    // TEACHER attempting student-dashboard redirects to teacher-dashboard.html
+    replacedUrl = "";
+    setSession(null, { full_name: "Prof", role: "TEACHER" });
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("STUDENT"), fakeWin, global.localStorage), false);
+    assert.strictEqual(replacedUrl, "teacher-dashboard.html");
+
+    // STUDENT allowed on student-dashboard
+    replacedUrl = "";
+    setSession(null, { full_name: "Stu", role: "STUDENT" });
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("STUDENT"), fakeWin, global.localStorage), true);
+    assert.strictEqual(replacedUrl, "");
+
+    // STUDENT attempting teacher-dashboard redirects to student-dashboard.html
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("TEACHER,HOD,ADMIN"), fakeWin, global.localStorage), false);
+    assert.strictEqual(replacedUrl, "student-dashboard.html");
+
+    // TEACHER allowed on teacher-dashboard
+    replacedUrl = "";
+    setSession(null, { full_name: "Prof", role: "TEACHER" });
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("TEACHER,HOD,ADMIN"), fakeWin, global.localStorage), true);
+    assert.strictEqual(replacedUrl, "");
+  });
+
+  test("runEarlyRoleGuard blocks unauthorized roles before body render via window.location.replace", () => {
+    let replacedUrl = "";
+    const makeDoc = (roles) => ({
+      querySelector: (sel) =>
+        sel === 'meta[name="campusfix-allowed-roles"]'
+          ? { getAttribute: (attr) => (attr === "content" ? roles : null) }
+          : null,
+    });
+    const fakeWin = {
+      location: {
+        replace: (url) => {
+          replacedUrl = url;
+        },
+      },
+    };
+
+    // Unauthenticated redirects to index.html
+    setSession(null, null);
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("ADMIN,HOD,SUPERVISOR"), fakeWin, global.localStorage), false);
+    assert.strictEqual(replacedUrl, "index.html");
+
+    // STUDENT attempting admin dashboard redirects immediately
+    replacedUrl = "";
+    setSession(null, { full_name: "Stu", role: "STUDENT" });
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("ADMIN,HOD,SUPERVISOR"), fakeWin, global.localStorage), false);
+    assert.strictEqual(replacedUrl, "student-dashboard.html");
+
+    // ADMIN allowed without redirect
+    replacedUrl = "";
+    setSession(null, { full_name: "Dean", role: "ADMIN" });
+    assert.strictEqual(runEarlyRoleGuard(makeDoc("ADMIN,HOD,SUPERVISOR"), fakeWin, global.localStorage), true);
+    assert.strictEqual(replacedUrl, "");
   });
 });
 

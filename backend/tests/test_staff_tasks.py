@@ -329,7 +329,7 @@ def test_full_workflow_submitted_to_assigned_to_in_progress(
     resp = client.post(
         f"/api/v1/staff/issues/{issue.id}/proof",
         data={
-            "photo_url": "https://storage.college.edu/proofs/fixed_faucet_202.jpg",
+            "photo_url": "/uploads/fixed_faucet_202.jpg",
             "photo_type": "AFTER_FIX",
             "resolution_note": "Replaced damaged washer and tightened valve stem",
         },
@@ -340,5 +340,5 @@ def test_full_workflow_submitted_to_assigned_to_in_progress(
 
     db.refresh(issue)
     assert issue.status == "RESOLVED"
-    assert issue.resolution_proof_url == "https://storage.college.edu/proofs/fixed_faucet_202.jpg"
+    assert issue.resolution_proof_url == "/uploads/fixed_faucet_202.jpg"
 

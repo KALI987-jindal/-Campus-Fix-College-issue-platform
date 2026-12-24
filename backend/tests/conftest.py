@@ -7,8 +7,9 @@ is never touched.
 
 import os, sys
 
-# ── Set a test SECRET_KEY before anything imports app.config ──────────────
+# ── Set isolated test environment before anything imports app.config / app.database ──
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-ci-only-do-not-use-in-prod")
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
 
 import pytest
 from sqlalchemy import create_engine
@@ -19,7 +20,8 @@ from app.database import Base, get_db
 from app.main import app
 from app.models.user import User
 from app.models.department import Department
-from app.services.auth_service import hash_password, create_access_token
+from app.services.auth_service import hash_password, create_access_token, reset_revoked_tokens
+from app.services.rate_limit_service import reset_rate_limiter
 
 # ── In-memory SQLite engine ──────────────────────────────────────────────
 TEST_ENGINE = create_engine(
@@ -32,10 +34,27 @@ TestSession = sessionmaker(autocommit=False, autoflush=False, bind=TEST_ENGINE)
 
 @pytest.fixture(autouse=True)
 def _setup_db():
-    """Create all tables before each test, drop afterwards."""
+    """Create all tables before each test, drop afterwards, and clear rate limits / revocations."""
+    reset_rate_limiter()
+    reset_revoked_tokens()
     Base.metadata.create_all(bind=TEST_ENGINE)
     yield
+    reset_rate_limiter()
+    reset_revoked_tokens()
     Base.metadata.drop_all(bind=TEST_ENGINE)
+
+
+@pytest.fixture(autouse=True)
+def _isolate_upload_dir(tmp_path, monkeypatch):
+    """Ensure every automated test writes uploads to an isolated temp directory, never backend/uploads."""
+    from app import config as app_config
+    from app import main as app_main
+
+    isolated_dir = tmp_path / "uploads"
+    isolated_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(app_config, "UPLOAD_DIR", isolated_dir)
+    monkeypatch.setattr(app_main, "UPLOAD_DIR", isolated_dir)
+    return isolated_dir
 
 
 @pytest.fixture()
@@ -86,11 +105,16 @@ def department_b(db):
 
 
 # ── Helper: seed users & get auth headers ────────────────────────────────
+# Compute the standard test password hash once at suite startup using the real
+# 600,000-iteration hasher so fixture setup stays fast without lowering security.
+DEFAULT_TEST_PASSWORD_HASH = hash_password("password123")
+
+
 def _make_user(db, *, full_name, email, role, dept_id=None, trade=None):
     user = User(
         full_name=full_name,
         email=email,
-        hashed_password=hash_password("password123"),
+        hashed_password=DEFAULT_TEST_PASSWORD_HASH,
         role=role,
         academic_department_id=dept_id,
         trade_specialty=trade,

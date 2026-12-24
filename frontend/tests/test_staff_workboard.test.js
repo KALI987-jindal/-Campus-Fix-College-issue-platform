@@ -158,5 +158,30 @@ describe("Supervisor & Technician Workboard Card Permissions", () => {
     assert.ok(!html.includes("Start Work"), "Must not show Start Work once already in progress");
     assert.ok(html.includes("IN_PROGRESS"), "Must display IN_PROGRESS status badge");
   });
+
+  test("7. renderTaskCard sanitizes task status class attribute and task id in event handlers", () => {
+    global.localStorage.setItem("campus_fix_user", JSON.stringify({
+      user_id: 42,
+      full_name: "Ramesh Sharma",
+      role: "TECHNICIAN"
+    }));
+
+    const maliciousTask = {
+      id: '102); alert(1); //',
+      title: "Fix Fan",
+      description: "Desc",
+      priority: "MEDIUM",
+      status: 'ASSIGNED" onclick="alert(2)',
+      academic_department_name: "Engineering",
+      location_room_or_block: "Room 101",
+      service_trade: "ELECTRICAL",
+      assigned_technician_id: 42,
+      assigned_technician_name: "Ramesh Sharma",
+    };
+
+    const html = renderTaskCard(maliciousTask);
+    assert.ok(!html.includes('onclick="alert(2)'), "Malicious status must not inject attributes into class");
+    assert.ok(!html.includes("alert(1)"), "Malicious task id must not inject JS into onclick/id");
+  });
 });
 

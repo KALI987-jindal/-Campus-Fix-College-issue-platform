@@ -13,8 +13,8 @@ from app.services.auth_service import create_access_token
 from tests.conftest import _auth_header
 
 
-def test_login_success_returns_token_and_department(client, student_a, department):
-    """Successful login returns HTTP 200 with JWT token and department metadata."""
+def test_login_success_sets_session_cookie_and_returns_metadata_without_jwt(client, student_a, department):
+    """Browser login returns HTTP 200 with session cookie + department metadata without raw JWT exposure."""
     resp = client.post(
         "/api/v1/auth/login",
         json={"email": "stud_a@campus.edu", "password": "password123"},
@@ -22,9 +22,11 @@ def test_login_success_returns_token_and_department(client, student_a, departmen
     assert resp.status_code == 200
 
     data = resp.json()
-    assert isinstance(data["access_token"], str)
-    assert len(data["access_token"]) > 0
-    assert data["token_type"] == "bearer"
+    assert "access_token" not in data
+    assert "token_type" not in data
+    assert data["authenticated"] is True
+    assert isinstance(data["csrf_token"], str) and len(data["csrf_token"]) > 0
+    assert "campus_fix_session" in resp.cookies
     assert data["user_id"] == student_a.id
     assert data["full_name"] == "Student A"
     assert data["email"] == "stud_a@campus.edu"
