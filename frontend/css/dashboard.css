@@ -3692,3 +3692,30 @@ body.sidebar-collapsed .sidebar-user-card {
   color: #93c5fd;
   border-color: rgba(96, 165, 250, 0.45);
 }
+
+/* ── Shared Public Demo Sandbox Notice (All 5 Pages) ───── */
+.public-demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  padding: 0.65rem 1rem;
+  border-radius: 10px;
+  background: #FFFBEB;
+  border: 1px solid #FDE68A;
+  color: #92400E;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-align: center;
+}
+
+.public-demo-banner--dashboard {
+  margin: 0.75rem 1.25rem 0;
+}
+
+[data-theme="dark"] .public-demo-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #FCD34D;
+}

@@ -43,6 +43,162 @@ def is_demo_mode_enabled() -> bool:
 IS_DEMO_MODE = is_demo_mode_enabled()
 
 
+def is_public_demo_mode_enabled() -> bool:
+    """
+    Enable isolated hosted public demo sandbox strictly via explicit opt-in
+    PUBLIC_DEMO_MODE=true/1/yes/on. Defaults to False and is mutually exclusive
+    with CAMPUS_FIX_DEMO=1 and ENVIRONMENT=production.
+    """
+    return _parse_bool_env("PUBLIC_DEMO_MODE", False)
+
+
+def _contains_production_sqlite_filename(raw_db_name: str) -> bool:
+    candidate = Path(raw_db_name)
+    paths_to_check = [candidate]
+    try:
+        paths_to_check.append(candidate.resolve(strict=False))
+    except OSError:
+        pass
+    for path_obj in paths_to_check:
+        if any(part.lower() == "campus_fix.db" for part in path_obj.parts):
+            return True
+    return False
+
+
+def validate_public_demo_configuration() -> None:
+    """
+    Fail closed if PUBLIC_DEMO_MODE is enabled with any unsafe, production,
+    PostgreSQL, Redis, wildcard-host, or weak-secret configuration.
+    """
+    if not is_public_demo_mode_enabled():
+        return
+
+    if is_demo_mode_enabled():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE and CAMPUS_FIX_DEMO cannot be enabled simultaneously."
+        )
+
+    env_name = (os.getenv("ENVIRONMENT") or "").strip().lower()
+    if not env_name or env_name in ("production", "prod"):
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires an explicit non-production ENVIRONMENT (e.g., 'demo')."
+        )
+
+    if is_staff_self_registration_enabled():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: ALLOW_STAFF_SELF_REGISTRATION must be disabled in PUBLIC_DEMO_MODE."
+        )
+
+    if is_non_browser_bearer_token_enabled():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: ALLOW_NON_BROWSER_BEARER_TOKEN must be disabled in PUBLIC_DEMO_MODE."
+        )
+
+    raw_secret = os.getenv("SECRET_KEY") or ""
+    if len(raw_secret.encode("utf-8")) < 32:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires SECRET_KEY of at least 32 bytes."
+        )
+
+    raw_db_url = (os.getenv("DATABASE_URL") or "").strip()
+    if not raw_db_url:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires an explicit SQLite DATABASE_URL (no default fallback)."
+        )
+
+    from sqlalchemy.engine import make_url
+
+    normalized_db_url = normalize_database_url(raw_db_url)
+    try:
+        parsed_db_url = make_url(normalized_db_url)
+    except Exception as exc:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE received an invalid DATABASE_URL."
+        ) from exc
+
+    if parsed_db_url.get_backend_name() != "sqlite":
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE supports SQLite databases only (PostgreSQL and other server DBs are forbidden)."
+        )
+
+    if parsed_db_url.query:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE rejects SQLite URI query parameters in DATABASE_URL."
+        )
+
+    db_name = (parsed_db_url.database or "").strip()
+    if not db_name or db_name == ":memory:" or db_name.lower().startswith("file:"):
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires an isolated file-backed SQLite database."
+        )
+
+    if _contains_production_sqlite_filename(db_name):
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE cannot target production database 'campus_fix.db'."
+        )
+
+    if get_redis_url():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE must not configure REDIS_URL (production Redis isolation)."
+        )
+
+    if get_rate_limit_backend_mode() == "redis":
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE cannot use RATE_LIMIT_BACKEND=redis."
+        )
+
+    raw_allowed_hosts = os.getenv("ALLOWED_HOSTS") or ""
+    if not raw_allowed_hosts.strip():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires explicit ALLOWED_HOSTS."
+        )
+    if "*" in raw_allowed_hosts:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE rejects wildcard entries in ALLOWED_HOSTS."
+        )
+    allowed_hosts = get_allowed_hosts()
+    if not allowed_hosts:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires at least one valid host in ALLOWED_HOSTS."
+        )
+
+    raw_cors = os.getenv("CORS_ALLOWED_ORIGINS") or ""
+    if not raw_cors.strip():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires non-empty exact CORS_ALLOWED_ORIGINS."
+        )
+    if "*" in raw_cors:
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE rejects wildcard entries in CORS_ALLOWED_ORIGINS."
+        )
+    raw_cors_items = [item for item in raw_cors.split(",")]
+    normalized_cors_items: list[str] = []
+    for raw_item in raw_cors_items:
+        normalized = _normalize_valid_origin(raw_item)
+        if not normalized:
+            raise RuntimeError(
+                "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE received invalid entry in CORS_ALLOWED_ORIGINS."
+            )
+        normalized_cors_items.append(normalized)
+    for origin in normalized_cors_items:
+        origin_host = (urlparse(origin).netloc or "").lower()
+        if origin_host not in allowed_hosts:
+            raise RuntimeError(
+                "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE CORS_ALLOWED_ORIGINS must match ALLOWED_HOSTS (same-origin only)."
+            )
+
+    raw_samesite = (os.getenv("COOKIE_SAMESITE") or "lax").strip().lower()
+    if raw_samesite != "lax" or get_cookie_samesite() != "lax":
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires COOKIE_SAMESITE=lax."
+        )
+
+    if not is_cookie_secure():
+        raise RuntimeError(
+            "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires COOKIE_SECURE=1."
+        )
+
+
 def is_staff_self_registration_enabled() -> bool:
     """
     Allow TEACHER/TECHNICIAN self-registration only when explicitly opted in via

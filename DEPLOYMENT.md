@@ -271,3 +271,76 @@ python -m app.bootstrap create-admin `
    ```
 5. Verify `/api/v1/health` returns `schema_ready: true` and `alembic_tracked: true`.
 6. Verify HTTPS redirect, `Strict-Transport-Security`, `Content-Security-Policy-Report-Only`, `X-Request-ID`, cookie login, `X-CSRF-Token` mutations, and protected `/uploads/` blob viewing in a live browser before switching CSP from Report-Only to Enforcing.
+
+---
+
+## 8. Isolated Public Demo Sandbox Deployment (Render Free)
+
+CampusFix supports a **separate, isolated public demo deployment** using `PUBLIC_DEMO_MODE=true`. Never enable `PUBLIC_DEMO_MODE` or `CAMPUS_FIX_DEMO` on the production backend service (`https://campusfix-backend-11kn.onrender.com`).
+
+### Production vs. Demo Isolation Guarantees
+- **Separate Render Web Service:** e.g., `https://campusfix-demo.onrender.com` (frontend and API served from the **same origin** via `SERVE_FRONTEND_STATIC=true`, avoiding cross-site third-party cookie blocking).
+- **Zero Production Database or Redis Access:** Uses an isolated ephemeral SQLite file (`sqlite:////tmp/campus_fix_demo.db`) and isolated uploads directory (`UPLOAD_DIR=/tmp/campus_fix_demo_uploads`). Startup fails closed if `DATABASE_URL` is non-SQLite, targets `campus_fix.db`, or sets `REDIS_URL` / `RATE_LIMIT_BACKEND=redis`.
+- **Fail-Closed Startup Validation:** Rejects `PUBLIC_DEMO_MODE=true` if `ENVIRONMENT` is `production`/`prod`/blank, `CAMPUS_FIX_DEMO=1` is also set, `SECRET_KEY` is under 32 bytes, `ALLOWED_HOSTS` is missing or contains `*`, `CORS_ALLOWED_ORIGINS` is missing/empty/malformed/contains `*`/mismatches `ALLOWED_HOSTS`, `COOKIE_SAMESITE` is not `lax` (rejects `none` and `strict`), `COOKIE_SECURE` is disabled, `ALLOW_STAFF_SELF_REGISTRATION=1`, or `ALLOW_NON_BROWSER_BEARER_TOKEN=1`.
+- **Production Frontend Targeting:** `frontend/js/config.js` points to `https://campusfix-backend-11kn.onrender.com` **only** when served from `campusfix-kali.netlify.app`. On `campusfix-demo.onrender.com`, API calls automatically stay same-origin.
+- **Unchanged Local Demo Mode:** Local `CAMPUS_FIX_DEMO=1` loopback-only checks remain strictly untouched and mutually exclusive with `PUBLIC_DEMO_MODE=true`.
+
+### Exact Render Free Web Service Setup
+
+Create a **new Web Service** connected to the GitHub repository (`main` branch):
+
+- **Name:** `campusfix-demo` (expected URL: `https://campusfix-demo.onrender.com`)
+- **Runtime:** Python 3
+- **Root Directory:** *(leave empty — repo root is required so both `backend/` and `frontend/` are present)*
+- **Build Command:**
+  ```bash
+  pip install -r backend/requirements.txt
+  ```
+- **Start Command:**
+  ```bash
+  cd backend && python -m alembic upgrade head && python scripts/seed_public_demo.py && uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
+  ```
+- **Health Check Path:** `/api/v1/health`
+
+### Required Environment Variables (Demo Service Only)
+
+```dotenv
+ENVIRONMENT=demo
+PUBLIC_DEMO_MODE=true
+CAMPUS_FIX_DEMO=0
+AUTO_CREATE_DB_SCHEMA=false
+SERVE_FRONTEND_STATIC=true
+ALLOW_STAFF_SELF_REGISTRATION=0
+ALLOW_NON_BROWSER_BEARER_TOKEN=0
+ENABLE_API_DOCS=false
+SLA_MONITOR_ENABLED=false
+DATABASE_URL=sqlite:////tmp/campus_fix_demo.db
+UPLOAD_DIR=/tmp/campus_fix_demo_uploads
+SECRET_KEY=<generate-new-unique-64-char-hex-secret>
+ALLOWED_HOSTS=campusfix-demo.onrender.com
+CORS_ALLOWED_ORIGINS=https://campusfix-demo.onrender.com
+COOKIE_SECURE=1
+COOKIE_SAMESITE=lax
+RATE_LIMIT_BACKEND=memory
+RATE_LIMIT_LOGIN_MAX=20
+RATE_LIMIT_WINDOW_SECONDS=60
+```
+
+> Generate a unique `SECRET_KEY` for the demo service (`python -c "import secrets; print(secrets.token_hex(32))"`) — never reuse the production `SECRET_KEY`.
+
+### Free-Plan Limitations & Reset Behavior
+- **Shared 750 free instance hours/month** across free web services; idle services spin down after ~15 minutes and incur a ~30–60s cold-start wake-up.
+- **Ephemeral filesystem reset:** `/tmp/campus_fix_demo.db` and `/tmp/campus_fix_demo_uploads` are reset on every redeploy, restart, or instance recycle. On startup, `alembic upgrade head` ensures revision `0005_notifications`, and `backend/scripts/seed_public_demo.py` transactionally and idempotently reconciles fictional sample data without `drop_all()`/`create_all()`, hardcoded passwords, or broken upload references.
+- **Single worker (`--workers 1`):** Required for SQLite write safety and Render Free memory limits.
+- **Shared proxy IP rate limiting:** Because `TRUSTED_PROXY_IPS` is unset, all demo visitors share the proxy peer IP bucket (`RATE_LIMIT_LOGIN_MAX=20` per 60s).
+
+### Demo Login Behavior (Six Fixed Roles)
+The login page and all four authenticated dashboards display **"Public Demo Sandbox — Fictional Data. Changes may reset."** and enable passwordless 1-click demo login (`POST /api/v1/auth/demo-login`, requiring a valid same-origin `Origin` or `Referer` header) strictly for:
+- `student` (`STUDENT`)
+- `teacher` (`TEACHER`)
+- `hod` (`HOD`)
+- `supervisor` (`SUPERVISOR`)
+- `technician` (`TECHNICIAN`)
+- `admin` (`ADMIN`)
+
+Existing HttpOnly `Secure` `SameSite=Lax` cookies, CSRF protection, and rate limiting stay active. Password changes (`POST /api/v1/auth/change-password`), profile edits (`PATCH /api/v1/auth/me`), admin user provisioning (`POST /api/v1/admin/users`), admin broadcast mutations (`POST`/`PUT`/`DELETE /api/v1/admin/broadcasts`), and staff self-registration are disabled (HTTP `403`) in `PUBLIC_DEMO_MODE=true`. All seeded demo accounts receive an unguessable CSPRNG password hash generated per run (never hardcoded or logged).

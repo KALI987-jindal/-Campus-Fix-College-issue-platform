@@ -12,10 +12,15 @@ from ..config import (
     SESSION_COOKIE_NAME,
     get_cookie_domain,
     get_cookie_samesite,
+    get_allowed_hosts,
+    get_cors_allowed_origins,
+    get_trusted_proxy_ips,
     is_cookie_secure,
     is_demo_mode_enabled,
     is_non_browser_bearer_token_enabled,
+    is_public_demo_mode_enabled,
     is_staff_self_registration_enabled,
+    validate_public_demo_configuration,
 )
 from ..database import get_db
 from ..models.user import User
@@ -154,6 +159,94 @@ def _ensure_local_demo_login_allowed(request: Request) -> None:
         )
 
 
+def _ensure_public_demo_login_allowed(request: Request) -> None:
+    """Validate public sandbox invariants and strict same-origin Host/Origin/Referer."""
+    try:
+        validate_public_demo_configuration()
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Public demo mode is misconfigured and disabled.",
+        ) from exc
+
+    direct_peer = request.client.host if request.client and request.client.host else ""
+    trusted_proxies = get_trusted_proxy_ips()
+    trust_forwarded = False
+    if direct_peer and trusted_proxies:
+        if direct_peer in trusted_proxies:
+            trust_forwarded = True
+        else:
+            try:
+                peer_addr = ipaddress.ip_address(direct_peer)
+                for entry in trusted_proxies:
+                    if "/" in entry:
+                        if peer_addr in ipaddress.ip_network(entry, strict=False):
+                            trust_forwarded = True
+                            break
+            except ValueError:
+                trust_forwarded = False
+
+    effective_host = (
+        (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
+        if trust_forwarded and request.headers.get("x-forwarded-host")
+        else (request.headers.get("host") or request.url.netloc or "").strip()
+    ).lower()
+    effective_scheme = (
+        (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip()
+        if trust_forwarded and request.headers.get("x-forwarded-proto")
+        else (request.url.scheme or "").strip()
+    ).lower()
+
+    allowed_hosts = get_allowed_hosts()
+    if not effective_host or effective_host not in allowed_hosts:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login is restricted to the configured demo host.",
+        )
+
+    allowed_origins = set(get_cors_allowed_origins())
+    if effective_scheme in ("http", "https"):
+        allowed_origins.add(f"{effective_scheme}://{effective_host}".rstrip("/"))
+
+    origin_hdr = request.headers.get("origin")
+    referer_hdr = request.headers.get("referer")
+    if origin_hdr is not None:
+        normalized_origin = origin_hdr.strip().rstrip("/")
+        parsed_origin = urlparse(normalized_origin)
+        if (
+            not normalized_origin
+            or normalized_origin == "null"
+            or normalized_origin not in allowed_origins
+            or parsed_origin.scheme not in ("http", "https")
+            or (parsed_origin.netloc or "").lower() != effective_host
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Demo login requires a matching same-origin request.",
+            )
+    elif referer_hdr is not None:
+        parsed_ref = urlparse(referer_hdr.strip())
+        ref_origin = (
+            f"{parsed_ref.scheme}://{parsed_ref.netloc}".rstrip("/")
+            if parsed_ref.scheme in ("http", "https") and parsed_ref.netloc
+            else ""
+        )
+        if (
+            not ref_origin
+            or ref_origin not in allowed_origins
+            or (parsed_ref.netloc or "").lower() != effective_host
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Demo login requires a matching same-origin request.",
+            )
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Demo login requires a valid same-origin Origin or Referer header.",
+        )
+
+
 def _issue_session_cookies(response: Response, token: str, jti: str) -> str:
     """Attach HttpOnly session cookie and session-bound CSRF cookie to response."""
     max_age = ACCESS_TOKEN_EXPIRE_MINUTES * 60
@@ -220,10 +313,12 @@ def get_self_registerable_roles() -> set[str]:
 @router.get("/registration-policy")
 def get_registration_policy():
     """Return allowed public registration roles and demo flag for frontend signup rendering."""
+    public_demo = is_public_demo_mode_enabled()
     return {
         "allowed_roles": sorted(get_self_registerable_roles()),
         "staff_self_registration_enabled": is_staff_self_registration_enabled(),
-        "demo_mode_enabled": is_demo_mode_enabled(),
+        "demo_mode_enabled": is_demo_mode_enabled() or public_demo,
+        "public_demo_mode": public_demo,
     }
 
 
@@ -364,8 +459,13 @@ def demo_login(
     response: Response,
     db: Session = Depends(get_db),
 ):
-    """Passwordless one-click login strictly for existing fictional demo users on local loopback only."""
-    _ensure_local_demo_login_allowed(request)
+    """Passwordless one-click login strictly for fixed fictional demo users (local loopback or isolated public demo)."""
+    if is_public_demo_mode_enabled():
+        _ensure_public_demo_login_allowed(request)
+        auth_mode = "public_demo_cookie"
+    else:
+        _ensure_local_demo_login_allowed(request)
+        auth_mode = "demo_cookie"
 
     role_entry = DEMO_LOGIN_ROLE_EMAILS.get(demo_in.role_key)
     if role_entry is None:
@@ -404,7 +504,7 @@ def demo_login(
         status_code=200,
         actor_user_id=user.id,
         actor_role=user.role,
-        auth_mode="demo_cookie",
+        auth_mode=auth_mode,
     )
 
     return SessionResponse(
@@ -563,6 +663,11 @@ def update_profile(
     db: Session = Depends(get_db),
 ):
     """Update permitted profile fields only. Role, department, email, and permissions cannot be changed."""
+    if is_public_demo_mode_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Profile modifications are disabled in public demo mode.",
+        )
     fields_set = profile_in.model_fields_set
     if not fields_set:
         raise HTTPException(status_code=400, detail="No profile fields provided to update")
@@ -595,6 +700,11 @@ def change_password(
     db: Session = Depends(get_db),
 ):
     """Securely update the authenticated user's password after verifying the current password."""
+    if is_public_demo_mode_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Password changes are disabled in public demo mode.",
+        )
     if not verify_password(payload.current_password, current_user.hashed_password):
         log_security_event(
             "auth.password_change_failed",

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy import func
 
-from ..config import SESSION_COOKIE_NAME
+from ..config import SESSION_COOKIE_NAME, is_public_demo_mode_enabled
 from ..database import get_db
 from ..models.issue import Issue
 from ..models.department import Department
@@ -136,6 +136,14 @@ def get_broadcasts(
         or (dept_code and (n.scope or "").strip().upper() == dept_code)
     ]
 
+def _ensure_not_public_demo(detail: str) -> None:
+    if is_public_demo_mode_enabled():
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=detail,
+        )
+
+
 @router.post("/broadcasts", response_model=BroadcastNoticeOut, dependencies=[Depends(admin_mutation_rate_limit)])
 def create_broadcast(
     notice_in: BroadcastNoticeCreate,
@@ -143,6 +151,7 @@ def create_broadcast(
     db: Session = Depends(get_db)
 ):
     """Publish a new campus-wide or department-targeted announcement."""
+    _ensure_not_public_demo("Broadcast mutations are disabled in public demo mode.")
     notice = BroadcastNotice(
         title=notice_in.title.strip(),
         message=notice_in.message.strip(),
@@ -164,6 +173,7 @@ def update_broadcast(
     db: Session = Depends(get_db),
 ):
     """Update an active announcement (ADMIN & SUPERVISOR only)."""
+    _ensure_not_public_demo("Broadcast mutations are disabled in public demo mode.")
     notice = db.query(BroadcastNotice).filter(BroadcastNotice.id == notice_id, BroadcastNotice.is_active == True).first()
     if not notice:
         raise HTTPException(status_code=404, detail="Notice not found")
@@ -189,6 +199,7 @@ def dismiss_broadcast(
     current_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db)
 ):
+    _ensure_not_public_demo("Broadcast mutations are disabled in public demo mode.")
     notice = db.query(BroadcastNotice).filter(BroadcastNotice.id == notice_id).first()
     if not notice:
         raise HTTPException(status_code=404, detail="Notice not found")
@@ -226,6 +237,7 @@ def provision_staff_user(
     db: Session = Depends(get_db),
 ):
     """Admin-only provisioning endpoint for TEACHER, HOD, SUPERVISOR, TECHNICIAN, and ADMIN accounts."""
+    _ensure_not_public_demo("Admin user provisioning is disabled in public demo mode.")
     role = user_in.role
 
     if role in {"TEACHER", "HOD"} and not user_in.academic_department_id:

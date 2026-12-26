@@ -212,8 +212,9 @@ function bindLoginPageHandlers() {
   });
 }
 
-function applyDemoModeUI(enabled) {
+function applyDemoModeUI(enabled, options = {}) {
   const demoActive = enabled === true;
+  const isPublicDemo = demoActive && Boolean(options && options.publicDemo === true);
   if (typeof window !== "undefined") {
     window.__CAMPUSFIX_DEMO_MODE = demoActive;
   }
@@ -222,6 +223,8 @@ function applyDemoModeUI(enabled) {
   const demoBtn = document.getElementById("instantDemoBtn");
   const demoChip = document.getElementById("demoPassChip");
   const demoHint = document.getElementById("demoPassHint");
+  const publicBanner = document.getElementById("publicDemoNotice");
+  const exploreLink = document.getElementById("exploreLiveDemoLink");
 
   if (demoBtn) {
     demoBtn.style.display = demoActive ? "flex" : "none";
@@ -232,6 +235,12 @@ function applyDemoModeUI(enabled) {
   }
   if (demoHint) {
     demoHint.style.display = demoActive ? "inline" : "none";
+  }
+  if (publicBanner && publicBanner.classList) {
+    publicBanner.classList.toggle("u-hidden", !isPublicDemo);
+  }
+  if (exploreLink && exploreLink.classList) {
+    exploreLink.classList.toggle("u-hidden", demoActive);
   }
   if (demoActive && document.getElementById("loginEmail")) {
     selectRole(currentSelectedRoleKey);
@@ -273,7 +282,9 @@ if (typeof document !== "undefined") {
         if (policy && Array.isArray(policy.allowed_roles) && roleSelect) {
           populateRegistrationRoleDropdown(roleSelect, policy.allowed_roles);
         }
-        applyDemoModeUI(Boolean(policy && policy.demo_mode_enabled === true));
+        applyDemoModeUI(Boolean(policy && policy.demo_mode_enabled === true), {
+          publicDemo: Boolean(policy && policy.public_demo_mode === true),
+        });
       } catch (e) {
         console.error("Failed to load registration policy:", e);
         applyDemoModeUI(false);
@@ -404,6 +415,30 @@ function redirectToDashboard(role) {
 /**
  * Common Header Setup for all dashboards
  */
+function applyPublicDemoBanner(isPublicDemo) {
+  if (typeof document === "undefined") return;
+  const publicBanner = document.getElementById("publicDemoNotice");
+  if (publicBanner && publicBanner.classList) {
+    publicBanner.classList.toggle("u-hidden", isPublicDemo !== true);
+  }
+}
+
+async function syncPublicDemoBanner() {
+  if (typeof ApiClient === "undefined" || typeof ApiClient.getRegistrationPolicy !== "function") {
+    applyPublicDemoBanner(false);
+    return false;
+  }
+  try {
+    const policy = await ApiClient.getRegistrationPolicy();
+    const isPublic = Boolean(policy && policy.public_demo_mode === true);
+    applyPublicDemoBanner(isPublic);
+    return isPublic;
+  } catch (_) {
+    applyPublicDemoBanner(false);
+    return false;
+  }
+}
+
 function setupDashboardHeader() {
   const user = ApiClient.getUser();
   if (!user) {
@@ -423,6 +458,8 @@ function setupDashboardHeader() {
   if (logoutBtn) {
     logoutBtn.addEventListener("click", () => ApiClient.logout());
   }
+
+  void syncPublicDemoBanner();
 }
 
 if (typeof module !== "undefined" && module.exports) {
@@ -433,6 +470,8 @@ if (typeof module !== "undefined" && module.exports) {
     renderRegistrationRoleOptions,
     populateRegistrationRoleDropdown,
     applyDemoModeUI,
+    applyPublicDemoBanner,
+    syncPublicDemoBanner,
     isDemoModeEnabled,
     quickDemoLogin,
     redirectToDashboard,

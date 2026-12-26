@@ -59,6 +59,10 @@
 
   <!-- ── 2. Split-Screen Institutional Showcase & Sign In ── -->
   <main class="login-shell-main">
+    <div id="publicDemoNotice" class="public-demo-banner u-hidden" role="status" aria-live="polite">
+      <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <span>Public Demo Sandbox — Fictional Data. Changes may reset.</span>
+    </div>
     <div class="login-split">
 
       <!-- LEFT PANEL: Deep-Navy Institutional Showcase -->
@@ -366,6 +370,12 @@
               <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg>
               <span>Register Institutional Account</span>
             </button>
+
+            <!-- Separate Isolated Public Demo Sandbox Link (Hidden when already in demo mode) -->
+            <a href="https://campusfix-demo.onrender.com" id="exploreLiveDemoLink" class="saas-btn-demo-link" target="_blank" rel="noopener noreferrer">
+              <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              <span>Explore Live Demo</span>
+            </a>
           </form>
 
           <!-- Security Footnote -->

@@ -30,10 +30,12 @@ from .config import (
     has_explicit_allowed_hosts,
     is_api_docs_enabled,
     is_auto_create_db_schema_enabled,
+    is_public_demo_mode_enabled,
     is_security_headers_enabled,
     is_serve_frontend_static_enabled,
     is_sla_monitor_enabled,
     should_apply_hsts,
+    validate_public_demo_configuration,
 )
 from .database import (
     Base,
@@ -96,6 +98,8 @@ def prepare_database_on_startup(bind_engine=engine) -> dict:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if is_public_demo_mode_enabled():
+        validate_public_demo_configuration()
     if not os.getenv("PYTEST_CURRENT_TEST"):
         prepare_database_on_startup(engine)
     initialize_rate_limiter()
