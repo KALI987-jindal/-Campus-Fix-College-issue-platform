@@ -32,6 +32,7 @@ from ..config import (
     get_redis_socket_timeout,
     get_redis_url,
     get_trusted_proxy_ips,
+    is_ip_trusted_proxy,
     is_rate_limit_fail_closed_auth,
     is_rate_limit_fail_closed_non_auth,
     sanitize_redis_url,
@@ -396,7 +397,7 @@ def get_client_ip(request: Request) -> str:
     """
     direct_host = request.client.host if request.client and request.client.host else "unknown"
     trusted_proxies = get_trusted_proxy_ips()
-    if direct_host not in trusted_proxies:
+    if not is_ip_trusted_proxy(direct_host, trusted_proxies):
         return direct_host
 
     xff = request.headers.get("x-forwarded-for")
@@ -405,12 +406,12 @@ def get_client_ip(request: Request) -> str:
             candidate = part.strip()
             if not candidate or not _is_valid_ip(candidate):
                 continue
-            if candidate in trusted_proxies:
+            if is_ip_trusted_proxy(candidate, trusted_proxies):
                 continue
             return candidate
 
     real_ip = (request.headers.get("x-real-ip") or "").strip()
-    if real_ip and _is_valid_ip(real_ip) and real_ip not in trusted_proxies:
+    if real_ip and _is_valid_ip(real_ip) and not is_ip_trusted_proxy(real_ip, trusted_proxies):
         return real_ip
 
     return direct_host
@@ -560,6 +561,9 @@ login_rate_limit = enforce_rate_limit(
 )
 register_rate_limit = enforce_rate_limit(
     "auth_register", "RATE_LIMIT_REGISTER_MAX", 10, is_auth_sensitive=True
+)
+profile_update_rate_limit = enforce_authenticated_rate_limit(
+    "profile_update", "RATE_LIMIT_PROFILE_UPDATE_MAX", 20
 )
 upload_rate_limit = enforce_rate_limit(
     "uploads", "RATE_LIMIT_UPLOAD_MAX", 15, is_auth_sensitive=False

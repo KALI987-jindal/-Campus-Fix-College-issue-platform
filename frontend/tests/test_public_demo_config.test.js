@@ -495,4 +495,144 @@ describe("Same-page Start Demo modal, role buttons, and dashboard banners", () =
     assert.strictEqual(await authModule.syncPublicDemoBanner(), false);
     assert.strictEqual(bannerEl.classList.contains("u-hidden"), true);
   });
+
+  test("ApiClient surfaces friendly errors for unavailable demo 404 and Retry-After 429", async () => {
+    global.localStorage = makeMemoryStorage();
+    global.sessionStorage = makeMemoryStorage();
+    global.window = {
+      location: {
+        protocol: "https:",
+        hostname: "campusfix-kali.netlify.app",
+        origin: "https://campusfix-kali.netlify.app",
+        pathname: "/index.html",
+        href: "https://campusfix-kali.netlify.app/index.html",
+      },
+      CAMPUSFIX_API_BASE_URL: "https://campusfix-backend-11kn.onrender.com",
+      CAMPUSFIX_DEMO_API_BASE_URL: "https://campusfix-kali.netlify.app/demo-api",
+    };
+    global.document = {
+      cookie: "",
+      addEventListener: () => {},
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      getElementById: () => null,
+    };
+    delete require.cache[require.resolve("../js/api.js")];
+    const ApiClient = require("../js/api.js");
+
+    // Missing/unprovisioned demo backend returns plain-text HTTP 404 Not Found
+    global.fetch = async () => ({
+      ok: false,
+      status: 404,
+      headers: { get: () => null },
+      json: async () => {
+        throw new SyntaxError("Unexpected token N in JSON");
+      },
+    });
+    await assert.rejects(
+      () => ApiClient.demoLogin("student"),
+      /demo sandbox service is currently unavailable/i
+    );
+
+    // Rate-limited registration with Retry-After header shows exact wait seconds
+    global.fetch = async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: (k) => (k === "Retry-After" ? "42" : null) },
+      json: async () => ({ detail: "Too many requests. Please try again later." }),
+    });
+    await assert.rejects(
+      () =>
+        ApiClient.register({
+          full_name: "Test Student",
+          email: "student@campus.edu",
+          password: "StrongPassword123!",
+          role: "STUDENT",
+          academic_department_id: 1,
+        }),
+      /try again in 42 seconds/i
+    );
+
+    // Without Retry-After header, preserves safe backend detail
+    global.fetch = async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: () => null },
+      json: async () => ({ detail: "Too many requests. Please try again later." }),
+    });
+    await assert.rejects(
+      () =>
+        ApiClient.register({
+          full_name: "Test Student",
+          email: "student@campus.edu",
+          password: "StrongPassword123!",
+          role: "STUDENT",
+          academic_department_id: 1,
+        }),
+      /Too many requests\. Please try again later\./
+    );
+  });
+
+  test("registerForm prevents duplicate in-flight submissions and restores submit button on error", async () => {
+    const docListeners = {};
+    const formListeners = {};
+    const submitBtn = { disabled: false, textContent: "Create Account" };
+    const regError = { textContent: "", style: { display: "none" } };
+    const elements = {
+      registerForm: {
+        addEventListener: (ev, fn) => {
+          formListeners[ev] = fn;
+        },
+        querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null),
+      },
+      regFullName: { value: "Riya Verma" },
+      regEmail: { value: "riya@college.edu" },
+      regPassword: { value: "StrongPassword123!" },
+      regRole: { value: "STUDENT" },
+      regDepartment: { value: "1" },
+      regDesignation: { value: "B.Tech 2nd Year" },
+      regError,
+    };
+
+    let resolveRegister;
+    let registerCalls = 0;
+    global.window = { location: { pathname: "/index.html", search: "", href: "" } };
+    global.document = {
+      addEventListener: (ev, fn) => {
+        docListeners[ev] = fn;
+      },
+      getElementById: (id) => elements[id] || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    global.ApiClient = {
+      getUser: () => null,
+      hasSeparateDemoBackend: () => false,
+      register: () => {
+        registerCalls += 1;
+        return new Promise((_, reject) => {
+          resolveRegister = () => reject(new Error("Too many requests. Please try again in 30 seconds."));
+        });
+      },
+    };
+
+    delete require.cache[require.resolve("../js/auth.js")];
+    require("../js/auth.js");
+    await docListeners.DOMContentLoaded();
+    assert.strictEqual(typeof formListeners.submit, "function");
+
+    const first = formListeners.submit({ preventDefault: () => {} });
+    const second = formListeners.submit({ preventDefault: () => {} });
+    assert.strictEqual(registerCalls, 1);
+    assert.strictEqual(submitBtn.disabled, true);
+    assert.strictEqual(submitBtn.textContent, "Creating Account…");
+
+    resolveRegister();
+    await Promise.all([first, second]);
+
+    assert.strictEqual(submitBtn.disabled, false);
+    assert.strictEqual(submitBtn.textContent, "Create Account");
+    assert.strictEqual(regError.style.display, "block");
+    assert.strictEqual(regError.textContent, "Too many requests. Please try again in 30 seconds.");
+  });
 });

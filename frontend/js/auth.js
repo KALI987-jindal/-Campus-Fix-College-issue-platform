@@ -424,13 +424,21 @@ if (typeof document !== "undefined") {
     // Handle Login Form
     const loginForm = document.getElementById("loginForm");
     if (loginForm) {
+      let loginInFlight = false;
       loginForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (loginInFlight) return;
         const email = document.getElementById("loginEmail").value.trim();
         const password = document.getElementById("loginPassword").value;
         const errorBox = document.getElementById("loginError");
+        const submitBtn =
+          typeof loginForm.querySelector === "function"
+            ? loginForm.querySelector('button[type="submit"]')
+            : null;
         if (errorBox) errorBox.style.display = "none";
 
+        loginInFlight = true;
+        if (submitBtn) submitBtn.disabled = true;
         try {
           const data = await ApiClient.login(email, password);
           redirectToDashboard(data.role);
@@ -439,6 +447,9 @@ if (typeof document !== "undefined") {
             errorBox.textContent = err.message || "Invalid credentials";
             errorBox.style.display = "block";
           }
+        } finally {
+          loginInFlight = false;
+          if (submitBtn) submitBtn.disabled = false;
         }
       });
     }
@@ -446,8 +457,10 @@ if (typeof document !== "undefined") {
     // Handle Registration Form
     const registerForm = document.getElementById("registerForm");
     if (registerForm) {
+      let registerInFlight = false;
       registerForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        if (registerInFlight) return;
         const fullName = document.getElementById("regFullName").value.trim();
         const email = document.getElementById("regEmail").value.trim();
         const password = document.getElementById("regPassword").value;
@@ -455,8 +468,18 @@ if (typeof document !== "undefined") {
         const deptId = document.getElementById("regDepartment").value;
         const designation = document.getElementById("regDesignation").value.trim();
         const errorBox = document.getElementById("regError");
+        const submitBtn =
+          typeof registerForm.querySelector === "function"
+            ? registerForm.querySelector('button[type="submit"]')
+            : null;
+        const originalBtnText = submitBtn ? submitBtn.textContent : "";
         if (errorBox) errorBox.style.display = "none";
 
+        registerInFlight = true;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = "Creating Account…";
+        }
         try {
           const data = await ApiClient.register({
             full_name: fullName,
@@ -471,6 +494,12 @@ if (typeof document !== "undefined") {
           if (errorBox) {
             errorBox.textContent = err.message || "Registration failed";
             errorBox.style.display = "block";
+          }
+        } finally {
+          registerInFlight = false;
+          if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = originalBtnText;
           }
         }
       });

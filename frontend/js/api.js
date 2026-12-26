@@ -627,14 +627,30 @@ class ApiClient {
       }
 
       if (!response.ok) {
-        throw new Error(
-          extractSafeErrorDetail(
-            data,
-            response.status === 429
-              ? "Too many requests. Please wait a minute and try again."
-              : "Something went wrong with the request"
-          )
-        );
+        if (response.status === 429) {
+          const retryRaw =
+            response.headers && typeof response.headers.get === "function"
+              ? response.headers.get("Retry-After")
+              : null;
+          const retrySeconds = retryRaw && /^\d+$/.test(retryRaw.trim()) ? parseInt(retryRaw.trim(), 10) : 0;
+          const fallback429 =
+            retrySeconds > 0
+              ? `Too many requests. Please try again in ${retrySeconds} second${retrySeconds === 1 ? "" : "s"}.`
+              : "Too many requests. Please wait a minute and try again.";
+          throw new Error(
+            retrySeconds > 0 ? fallback429 : extractSafeErrorDetail(data, fallback429)
+          );
+        }
+        if (
+          requestIsDemo &&
+          response.status === 404 &&
+          (!data || typeof data.detail !== "string" || !data.detail.trim())
+        ) {
+          throw new Error(
+            "The demo sandbox service is currently unavailable. Please try again later or register an institutional account."
+          );
+        }
+        throw new Error(extractSafeErrorDetail(data, "Something went wrong with the request"));
       }
 
       return data;

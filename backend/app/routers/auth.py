@@ -18,6 +18,7 @@ from ..config import (
     get_trusted_proxy_ips,
     is_cookie_secure,
     is_demo_mode_enabled,
+    is_ip_trusted_proxy,
     is_non_browser_bearer_token_enabled,
     is_public_demo_mode_enabled,
     is_staff_self_registration_enabled,
@@ -48,7 +49,11 @@ from ..services.auth_service import (
     revoke_token,
     verify_password,
 )
-from ..services.rate_limit_service import login_rate_limit, register_rate_limit
+from ..services.rate_limit_service import (
+    login_rate_limit,
+    profile_update_rate_limit,
+    register_rate_limit,
+)
 from ..services.observability_service import hash_identifier, log_security_event
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Authentication"])
@@ -171,21 +176,7 @@ def _ensure_public_demo_login_allowed(request: Request) -> None:
         ) from exc
 
     direct_peer = request.client.host if request.client and request.client.host else ""
-    trusted_proxies = get_trusted_proxy_ips()
-    trust_forwarded = False
-    if direct_peer and trusted_proxies:
-        if direct_peer in trusted_proxies:
-            trust_forwarded = True
-        else:
-            try:
-                peer_addr = ipaddress.ip_address(direct_peer)
-                for entry in trusted_proxies:
-                    if "/" in entry:
-                        if peer_addr in ipaddress.ip_network(entry, strict=False):
-                            trust_forwarded = True
-                            break
-            except ValueError:
-                trust_forwarded = False
+    trust_forwarded = is_ip_trusted_proxy(direct_peer, get_trusted_proxy_ips())
 
     effective_host = (
         (request.headers.get("x-forwarded-host") or "").split(",")[0].strip()
@@ -660,7 +651,7 @@ def get_profile(current_user: User = Depends(get_current_user)):
     return _serialize_user_out(current_user)
 
 
-@router.patch("/me", response_model=UserOut, dependencies=[Depends(register_rate_limit)])
+@router.patch("/me", response_model=UserOut, dependencies=[Depends(profile_update_rate_limit)])
 def update_profile(
     profile_in: UserProfileUpdate,
     current_user: User = Depends(get_current_user),

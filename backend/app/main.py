@@ -31,6 +31,7 @@ from .config import (
     has_explicit_allowed_hosts,
     is_api_docs_enabled,
     is_auto_create_db_schema_enabled,
+    is_ip_trusted_proxy,
     is_public_demo_mode_enabled,
     is_security_headers_enabled,
     is_serve_frontend_static_enabled,
@@ -138,26 +139,7 @@ _CSRF_PREAUTH_EXEMPT_PATHS = {"/api/v1/auth/login", "/api/v1/auth/register", "/a
 
 def _is_trusted_proxy_ip(direct_peer: str) -> bool:
     """Match direct peer IP against configured exact IPs or CIDR ranges (fails closed)."""
-    if not direct_peer:
-        return False
-    configured = get_trusted_proxy_ips()
-    if not configured:
-        return False
-    if direct_peer in configured:
-        return True
-    try:
-        peer_addr = ipaddress.ip_address(direct_peer)
-    except ValueError:
-        return False
-    for entry in configured:
-        if "/" not in entry:
-            continue
-        try:
-            if peer_addr in ipaddress.ip_network(entry, strict=False):
-                return True
-        except ValueError:
-            continue
-    return False
+    return is_ip_trusted_proxy(direct_peer, get_trusted_proxy_ips())
 
 
 def _resolve_effective_host_and_scheme(request: Request) -> tuple[str, str]:
@@ -307,7 +289,7 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "X-CSRF-Token", REQUEST_ID_HEADER],
-    expose_headers=[REQUEST_ID_HEADER],
+    expose_headers=[REQUEST_ID_HEADER, "Retry-After"],
 )
 
 

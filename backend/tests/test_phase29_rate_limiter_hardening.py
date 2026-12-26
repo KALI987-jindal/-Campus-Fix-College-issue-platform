@@ -451,3 +451,103 @@ def test_all_12_mutation_routes_enforce_configurable_rate_limits_without_bypassi
     _assert_429_with_retry_after(
         client.delete(f"/api/v1/admin/broadcasts/{bc_id}", headers=_auth_header(admin_user))
     )
+
+
+# ── F. CIDR Trusted Proxy Support & Isolated Profile/Register Buckets ───────
+
+def test_cidr_trusted_proxy_isolates_register_clients_and_blocks_spoofing(monkeypatch):
+    """CIDR entries in TRUSTED_PROXY_IPS isolate real client IPs safely right-to-left."""
+    from starlette.requests import Request
+    from app import config
+
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "10.0.0.0/8, 172.16.0.0/12")
+    assert config.is_ip_trusted_proxy("10.42.0.5") is True
+    assert config.is_ip_trusted_proxy("172.20.1.9") is True
+    assert config.is_ip_trusted_proxy("203.0.113.55") is False
+    assert config.is_ip_trusted_proxy("invalid-ip") is False
+
+    def _make_req(peer_ip: str, xff: str | None = None) -> Request:
+        headers = [(b"x-forwarded-for", xff.encode("latin-1"))] if xff else []
+        return Request(
+            {
+                "type": "http",
+                "http_version": "1.1",
+                "method": "POST",
+                "scheme": "https",
+                "path": "/api/v1/auth/register",
+                "raw_path": b"/api/v1/auth/register",
+                "query_string": b"",
+                "headers": headers,
+                "client": (peer_ip, 44321),
+                "server": ("example.com", 443),
+            }
+        )
+
+    # Trusted proxy CIDR chain skips internal proxy hops and ignores spoofed leftmost IP
+    assert rate_limit_service.get_client_ip(
+        _make_req("10.1.2.3", "9.9.9.9, 198.51.100.10, 172.16.0.4")
+    ) == "198.51.100.10"
+    assert rate_limit_service.get_client_ip(
+        _make_req("10.1.2.3", "198.51.100.20, 10.9.9.9")
+    ) == "198.51.100.20"
+    # Untrusted direct peer cannot spoof X-Forwarded-For
+    assert rate_limit_service.get_client_ip(
+        _make_req("198.51.100.77", "203.0.113.99")
+    ) == "198.51.100.77"
+
+
+def test_profile_update_does_not_consume_register_rate_limit_and_retry_after_exposed(
+    client, monkeypatch, department, student_a
+):
+    """PATCH /auth/me uses its own bucket and never blocks legitimate POST /auth/register."""
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "https://campusfix-kali.netlify.app")
+    monkeypatch.setenv("RATE_LIMIT_REGISTER_MAX", "1")
+    monkeypatch.setenv("RATE_LIMIT_PROFILE_UPDATE_MAX", "1")
+    monkeypatch.setenv("RATE_LIMIT_WINDOW_SECONDS", "60")
+
+    # Exhaust profile update bucket first
+    assert (
+        client.patch(
+            "/api/v1/auth/me",
+            json={"designation": "Final Year"},
+            headers=_auth_header(student_a),
+        ).status_code
+        == 200
+    )
+    _assert_429_with_retry_after(
+        client.patch(
+            "/api/v1/auth/me",
+            json={"designation": "Final Year 2"},
+            headers=_auth_header(student_a),
+        )
+    )
+
+    # Registration must still succeed with its independent quota
+    reg_ok = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Legit New Student",
+            "email": "legit_new_student@campus.edu",
+            "password": "StrongPassword123!",
+            "role": "STUDENT",
+            "academic_department_id": department.id,
+        },
+        headers={"Origin": "https://campusfix-kali.netlify.app"},
+    )
+    assert reg_ok.status_code == 200
+    assert "retry-after" in (reg_ok.headers.get("access-control-expose-headers") or "").lower()
+
+    # Actual abuse on registration is still throttled with Retry-After
+    reg_blocked = client.post(
+        "/api/v1/auth/register",
+        json={
+            "full_name": "Second Student",
+            "email": "second_student@campus.edu",
+            "password": "StrongPassword123!",
+            "role": "STUDENT",
+            "academic_department_id": department.id,
+        },
+        headers={"Origin": "https://campusfix-kali.netlify.app"},
+    )
+    _assert_429_with_retry_after(reg_blocked)
+    assert "retry-after" in (reg_blocked.headers.get("access-control-expose-headers") or "").lower()

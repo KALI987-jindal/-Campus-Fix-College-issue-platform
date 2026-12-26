@@ -1,3 +1,4 @@
+import ipaddress
 import os
 from pathlib import Path
 from urllib.parse import urlparse
@@ -356,6 +357,34 @@ def get_allowed_hosts() -> set[str]:
 def get_trusted_proxy_ips() -> set[str]:
     raw = os.getenv("TRUSTED_PROXY_IPS", "")
     return {item.strip() for item in raw.split(",") if item.strip()}
+
+
+def is_ip_trusted_proxy(raw_ip: str, trusted_proxies: set[str] | None = None) -> bool:
+    """
+    Match an IP or hostname against configured exact entries or IPv4/IPv6 CIDR ranges.
+    Fails closed when TRUSTED_PROXY_IPS is empty or the candidate does not match.
+    """
+    cleaned = (raw_ip or "").strip()
+    if not cleaned:
+        return False
+    configured = get_trusted_proxy_ips() if trusted_proxies is None else trusted_proxies
+    if not configured:
+        return False
+    if cleaned in configured:
+        return True
+    try:
+        peer_addr = ipaddress.ip_address(cleaned)
+    except ValueError:
+        return False
+    for entry in configured:
+        if "/" not in entry:
+            continue
+        try:
+            if peer_addr in ipaddress.ip_network(entry, strict=False):
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def get_rate_limit_window_seconds(default: int = 60) -> int:
