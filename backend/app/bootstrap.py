@@ -9,7 +9,7 @@ Safety guarantees:
 - Requires an explicit --sqlite-path or --database-url target (never reads DATABASE_URL,
   ALEMBIC_DATABASE_URL, SessionLocal, or default database paths).
 - Refuses missing SQLite files, directories, ':memory:', and unmigrated databases.
-- Requires exact Alembic revision '0005_notifications' verified read-only before writing.
+- Requires exact Alembic revision '0006_seed_official_departments' verified read-only before writing.
 - Never calls Base.metadata.create_all(), never runs migrations, and never seeds demo data.
 - Always requires interactive [y/N] confirmation and hidden getpass password input.
 - Never overwrites existing users/departments or escalates existing user roles.
@@ -35,7 +35,7 @@ from sqlalchemy.exc import ArgumentError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
-EXPECTED_BOOTSTRAP_REVISION = "0005_notifications"
+EXPECTED_BOOTSTRAP_REVISION = "0006_seed_official_departments"
 REQUIRED_TABLES = ("alembic_version", "departments", "users")
 ALLOWED_SERVER_BACKENDS = frozenset({"postgresql"})
 SAFE_DISPLAY_QUERY_KEYS = frozenset(
@@ -386,7 +386,7 @@ def verify_target_revision_and_schema(
     department_code: Optional[str] = None,
 ) -> tuple[str, Optional[str]]:
     """
-    Verify required tables, integrity (SQLite), exact Alembic revision 0005_notifications,
+    Verify required tables, integrity (SQLite), exact Alembic revision 0006_seed_official_departments,
     and optional department existence strictly via read-only inspection before writing.
     Returns (verified_revision, department_display_or_none).
     """

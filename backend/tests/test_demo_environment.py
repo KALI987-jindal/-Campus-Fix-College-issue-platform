@@ -78,11 +78,10 @@ def _create_isolated_demo_env(tmp_path: Path) -> dict:
     now = _utc_now_naive()
 
     with session_factory() as db:
-        dept_eng = Department(name="Engineering", code="ENG", building_name="Block A")
+        dept_eng = db.query(Department).filter(Department.code == "ENG").one()
         dept_civ = Department(name="Civil Engineering", code="CIV", building_name="Block B")
-        db.add_all([dept_eng, dept_civ])
+        db.add(dept_civ)
         db.commit()
-        db.refresh(dept_eng)
         db.refresh(dept_civ)
 
         users: dict[str, User] = {}
@@ -198,7 +197,7 @@ def _create_isolated_demo_env(tmp_path: Path) -> dict:
         "password": ephemeral_password,
         "users": users,
         "expected_counts": {
-            "departments": 2,
+            "departments": 9,
             "users": 6,
             "issues": 4,
             "suggestions": 1,
@@ -282,7 +281,7 @@ def test_demo_safety_assertion_prevents_permanent_db_use():
 
 
 def test_demo_environment_fixture_isolated_from_permanent_paths(demo_env, tmp_path):
-    """Fixture DB must live inside tmp_path at head 0005_notifications with synthetic counts."""
+    """Fixture DB must live inside tmp_path at head 0006_seed_official_departments with synthetic counts."""
     db_path: Path = demo_env["db_path"]
     assert db_path.exists()
     assert db_path.resolve().is_relative_to(tmp_path.resolve())
@@ -292,7 +291,7 @@ def test_demo_environment_fixture_isolated_from_permanent_paths(demo_env, tmp_pa
     conn = sqlite3.connect(f"file:{db_path.as_posix()}?mode=ro&uri=true", uri=True)
     try:
         revs = [r[0] for r in conn.execute("SELECT version_num FROM alembic_version").fetchall()]
-        assert revs == ["0005_notifications"]
+        assert revs == ["0006_seed_official_departments"]
         for table_name, expected in demo_env["expected_counts"].items():
             actual = conn.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()[0]
             assert actual == expected, f"{table_name}: expected {expected}, got {actual}"
@@ -379,7 +378,8 @@ def test_demo_admin_dashboard_role_permissions(demo_env):
         assert resp.status_code == 200
         dashboard = resp.json()
         assert dashboard["kpis"]["total_issues"] == 4
-        assert len(dashboard["department_league"]) == 2
+        # 8 canonical departments from migration 0006 + synthetic CIV department
+        assert len(dashboard["department_league"]) == 9
 
 
 def test_demo_technician_workboard_permissions(demo_env):

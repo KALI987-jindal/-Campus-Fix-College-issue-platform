@@ -97,15 +97,16 @@ def _seed_representative_0003_rows(db_path: Path) -> None:
 
 
 def test_alembic_chain_is_linear_and_matches_sqlalchemy_metadata(tmp_path):
-    """Alembic has a single linear head 0005_notifications matching SQLAlchemy models."""
+    """Alembic has a single linear head 0006_seed_official_departments matching SQLAlchemy models."""
     head, chain = migration_preflight.get_expected_alembic_head()
-    assert head == "0005_notifications"
+    assert head == "0006_seed_official_departments"
     assert chain == [
         "0001_initial_schema",
         "0002_upvote_uniques_and_indexes",
         "0003_revoked_tokens",
         "0004_upload_records",
         "0005_notifications",
+        "0006_seed_official_departments",
     ]
 
     scratch_db = tmp_path / "parity.db"
@@ -131,7 +132,7 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
     rep_missing = migration_preflight.run_migration_preflight(missing_db)
     assert rep_missing.database_exists is False
     assert rep_missing.ready_for_current_app is False
-    assert rep_missing.expected_head == "0005_notifications"
+    assert rep_missing.expected_head == "0006_seed_official_departments"
     assert not missing_db.exists()
 
     # 2. Directory instead of file
@@ -148,8 +149,13 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
     rep_0002 = migration_preflight.run_migration_preflight(db_0002)
     assert rep_0002.database_exists is True
     assert rep_0002.current_revision == "0002_upvote_uniques_and_indexes"
-    assert rep_0002.expected_head == "0005_notifications"
-    assert rep_0002.missing_migrations == ["0003_revoked_tokens", "0004_upload_records", "0005_notifications"]
+    assert rep_0002.expected_head == "0006_seed_official_departments"
+    assert rep_0002.missing_migrations == [
+        "0003_revoked_tokens",
+        "0004_upload_records",
+        "0005_notifications",
+        "0006_seed_official_departments",
+    ]
     assert rep_0002.sqlite_integrity == "ok"
     assert rep_0002.foreign_key_ok is True
     assert rep_0002.existing_upload_tables_available is True
@@ -165,7 +171,11 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
 
     rep_0003 = migration_preflight.run_migration_preflight(db_0003)
     assert rep_0003.current_revision == "0003_revoked_tokens"
-    assert rep_0003.missing_migrations == ["0004_upload_records", "0005_notifications"]
+    assert rep_0003.missing_migrations == [
+        "0004_upload_records",
+        "0005_notifications",
+        "0006_seed_official_departments",
+    ]
     assert rep_0003.sqlite_integrity == "ok"
     assert rep_0003.foreign_key_ok is True
     assert rep_0003.existing_upload_tables_available is True
@@ -187,7 +197,11 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
     assert migration_preflight.main(["--sqlite-path", str(db_0003), "--strict", "--json"]) == 2
     out_0003 = json.loads(capsys.readouterr().out)
     assert out_0003["ready_for_current_app"] is False
-    assert out_0003["missing_migrations"] == ["0004_upload_records", "0005_notifications"]
+    assert out_0003["missing_migrations"] == [
+        "0004_upload_records",
+        "0005_notifications",
+        "0006_seed_official_departments",
+    ]
 
     # 5. Revision 0004 (missing notifications table)
     db_0004 = tmp_path / "db_0004.db"
@@ -196,7 +210,10 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
     assert migration_preflight.main(["--sqlite-path", str(db_0004), "--strict", "--json"]) == 2
     out_0004 = json.loads(capsys.readouterr().out)
     assert out_0004["current_revision"] == "0004_upload_records"
-    assert out_0004["missing_migrations"] == ["0005_notifications"]
+    assert out_0004["missing_migrations"] == [
+        "0005_notifications",
+        "0006_seed_official_departments",
+    ]
     assert out_0004["sqlite_integrity"] == "ok"
     assert out_0004["foreign_key_ok"] is True
     assert out_0004["existing_upload_tables_available"] is True
@@ -205,21 +222,37 @@ def test_readonly_preflight_across_0002_0003_0004_and_invalid_paths(tmp_path, ca
     assert out_0004["ready_for_current_app"] is False
     assert hashlib.sha256(db_0004.read_bytes()).hexdigest() == before_0004_sha
 
-    # 6. Revision 0005 (head)
+    # 6. Revision 0005 (1 data migration behind head)
     db_0005 = tmp_path / "db_0005.db"
     command.upgrade(_alembic_cfg(db_0005), "0005_notifications")
     before_0005_sha = hashlib.sha256(db_0005.read_bytes()).hexdigest()
-    assert migration_preflight.main(["--sqlite-path", str(db_0005), "--strict", "--json"]) == 0
+    assert migration_preflight.main(["--sqlite-path", str(db_0005), "--strict", "--json"]) == 2
     out_0005 = json.loads(capsys.readouterr().out)
     assert out_0005["current_revision"] == "0005_notifications"
-    assert out_0005["missing_migrations"] == []
+    assert out_0005["missing_migrations"] == ["0006_seed_official_departments"]
     assert out_0005["sqlite_integrity"] == "ok"
     assert out_0005["foreign_key_ok"] is True
     assert out_0005["existing_upload_tables_available"] is True
     assert out_0005["upload_records_table_available"] is True
     assert out_0005["missing_app_tables"] == []
-    assert out_0005["ready_for_current_app"] is True
+    assert out_0005["ready_for_current_app"] is False
     assert hashlib.sha256(db_0005.read_bytes()).hexdigest() == before_0005_sha
+
+    # 7. Revision 0006 (head)
+    db_0006 = tmp_path / "db_0006.db"
+    command.upgrade(_alembic_cfg(db_0006), "0006_seed_official_departments")
+    before_0006_sha = hashlib.sha256(db_0006.read_bytes()).hexdigest()
+    assert migration_preflight.main(["--sqlite-path", str(db_0006), "--strict", "--json"]) == 0
+    out_0006 = json.loads(capsys.readouterr().out)
+    assert out_0006["current_revision"] == "0006_seed_official_departments"
+    assert out_0006["missing_migrations"] == []
+    assert out_0006["sqlite_integrity"] == "ok"
+    assert out_0006["foreign_key_ok"] is True
+    assert out_0006["existing_upload_tables_available"] is True
+    assert out_0006["upload_records_table_available"] is True
+    assert out_0006["missing_app_tables"] == []
+    assert out_0006["ready_for_current_app"] is True
+    assert hashlib.sha256(db_0006.read_bytes()).hexdigest() == before_0006_sha
 
 
 def test_backup_upgrade_restore_recovery_and_independent_reupgrade_rehearsal(tmp_path):
@@ -239,7 +272,7 @@ def test_backup_upgrade_restore_recovery_and_independent_reupgrade_rehearsal(tmp
     assert backup_report.sqlite_integrity == "ok"
     assert backup_report.foreign_key_ok is True
 
-    # 5 & 6. Upgrade source DB to head (0005_notifications) and verify schema, data retention, and new metadata writes
+    # 5 & 6. Upgrade source DB to head (0006_seed_official_departments) and verify schema, data retention, and new metadata writes
     command.upgrade(_alembic_cfg(source_db), "head")
     upgraded_report = migration_preflight.run_migration_preflight(source_db)
     assert upgraded_report.ready_for_current_app is True

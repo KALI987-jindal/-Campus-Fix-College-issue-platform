@@ -111,8 +111,8 @@ def test_deployment_artifacts_exist_and_contain_no_secrets_or_db_leaks():
     assert "client_max_body_size 12m;" in nginx_prod
     assert "client_max_body_size 12m;" in nginx_docker
 
-    # Docs and env template reference current migration head 0005_notifications & UPLOAD_DIR
-    assert "0005_notifications" in deployment_md
+    # Docs and env template reference current migration head 0006_seed_official_departments & UPLOAD_DIR
+    assert "0006_seed_official_departments" in deployment_md
     assert "UPLOAD_DIR=" in env_example
     assert "RATE_LIMIT_NOTIFICATION_MAX=60" in env_example
     assert (REPO_ROOT / "deploy" / "backup_sqlite.py").is_file()

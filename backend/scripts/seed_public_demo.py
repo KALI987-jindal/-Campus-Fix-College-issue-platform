@@ -10,7 +10,7 @@ Safety guarantees:
 - SQLite-only: rejects PostgreSQL, other server dialects, ':memory:', and URI query strings.
 - Never targets production database filename 'campus_fix.db'.
 - Never calls Base.metadata.drop_all() or Base.metadata.create_all().
-- Verifies exact Alembic schema revision ('0005_notifications') read-only before writing.
+- Verifies exact Alembic schema revision ('0006_seed_official_departments') read-only before writing.
 - Runs in a single transaction with full rollback on error.
 - Reconciles every fixture entity by natural key (safe to re-run after partial states).
 - Generates an unguessable CSPRNG password hash per run (no hardcoded passwords or secrets).
@@ -35,7 +35,7 @@ from sqlalchemy import create_engine, func, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
-EXPECTED_DEMO_REVISION = "0005_notifications"
+EXPECTED_DEMO_REVISION = "0006_seed_official_departments"
 REQUIRED_TABLES = (
     "alembic_version",
     "departments",

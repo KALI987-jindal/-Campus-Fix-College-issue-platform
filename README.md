@@ -79,7 +79,7 @@ SLA_WORKER_ENABLED=true python -m app.sla_worker
 
 ### 2. First Admin & Department Bootstrap (Fresh Database)
 
-Public registration defaults to `STUDENT` only, there is no `POST /api/v1/departments` HTTP endpoint, and `POST /api/v1/admin/users` requires an existing `ADMIN`. After `python -m alembic upgrade head` (revision `0005_notifications`), bootstrap manually with `SECRET_KEY` exported in your shell:
+Public registration defaults to `STUDENT` only, there is no `POST /api/v1/departments` HTTP endpoint, and `POST /api/v1/admin/users` requires an existing `ADMIN`. After `python -m alembic upgrade head` (revision `0006_seed_official_departments`), bootstrap manually with `SECRET_KEY` exported in your shell:
 
 **PowerShell:**
 ```powershell
@@ -113,7 +113,7 @@ python -m app.bootstrap create-admin \
   --email admin@campus.edu
 ```
 
-When using `--database-url` with PostgreSQL, percent-encode reserved characters (such as `@`, `:`, `/`, `?`, `#`, `%`) inside the password component. `app.bootstrap` requires an explicit `--sqlite-path` or `--database-url`, accepts only SQLite or PostgreSQL dialects, verifies Alembic revision `0005_notifications` read-only, displays the masked target, asks for interactive `[y/N]` confirmation, refuses duplicate emails/department codes, and never runs automatically during app startup.
+When using `--database-url` with PostgreSQL, percent-encode reserved characters (such as `@`, `:`, `/`, `?`, `#`, `%`) inside the password component. `app.bootstrap` requires an explicit `--sqlite-path` or `--database-url`, accepts only SQLite or PostgreSQL dialects, verifies Alembic revision `0006_seed_official_departments` read-only, displays the masked target, asks for interactive `[y/N]` confirmation, refuses duplicate emails/department codes, and never runs automatically during app startup.
 
 ### 3. Frontend (Static HTML/CSS/JS)
 ```powershell
@@ -136,7 +136,7 @@ Public registration defaults to `STUDENT` only unless staff self-registration is
 
 ## Database Setup, Migrations & Backups
 
-- Current Alembic schema head: **`0005_notifications`** (linear chain: `0001_initial_schema` → `0002_upvote_uniques_and_indexes` → `0003_revoked_tokens` → `0004_upload_records` → `0005_notifications`).
+- Current Alembic schema head: **`0006_seed_official_departments`** (linear chain: `0001_initial_schema` → `0002_upvote_uniques_and_indexes` → `0003_revoked_tokens` → `0004_upload_records` → `0005_notifications` → `0006_seed_official_departments`).
 - Read-only preflight check (SQLite):
   ```powershell
   cd backend

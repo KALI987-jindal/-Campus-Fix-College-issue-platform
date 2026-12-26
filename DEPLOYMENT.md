@@ -142,9 +142,9 @@ SLA_WORKER_ENABLED=true python -m app.sla_worker
 
 ---
 
-## 6. Database Migration Rollout Runbook (0005_notifications Required)
+## 6. Database Migration Rollout Runbook (0006_seed_official_departments Required)
 
-**Important**: The current CampusFix application codebase requires Alembic revision **`0005_notifications`** (`notifications` persistent notification/read-receipt table plus `0004_upload_records`). Application startup checks schema readiness (`AUTO_CREATE_DB_SCHEMA=false`) and refuses to serve traffic against an unmigrated database. Never rely on automatic startup DDL in production.
+**Important**: The current CampusFix application codebase requires Alembic revision **`0006_seed_official_departments`** (data-only seed of the 8 canonical departments `ENG`, `LAW`, `DENT`, `PHYSIO`, `SCI`, `PG`, `PHD`, `CENTRAL`, built on `0005_notifications` and `0004_upload_records`). Application startup checks schema readiness (`AUTO_CREATE_DB_SCHEMA=false`) and refuses to serve traffic against an unmigrated database. Never rely on automatic startup DDL in production.
 
 ### A. SQLite Rollout Procedure (Single-Instance Deployments)
 1. **Stop application processes** before touching the database: stop Uvicorn web worker(s) and `app.sla_worker`.
@@ -192,8 +192,9 @@ SLA_WORKER_ENABLED=true python -m app.sla_worker
 4. **Start web workers and the single dedicated SLA worker**, then verify `/api/v1/health` (`schema_ready: true`, `alembic_tracked: true`) and upload/download flows.
 
 ### C. Recovery Considerations
-- **Before deploying the new application code or if `0005_notifications` (or an earlier revision) fails mid-upgrade**: stop processes and restore the verified pre-migration backup (`sqlite3` `.backup()` restore or `pg_restore`) alongside the previous application artifact.
+- **Before deploying the new application code or if `0006_seed_official_departments` (or an earlier revision) fails mid-upgrade**: stop processes and restore the verified pre-migration backup (`sqlite3` `.backup()` restore or `pg_restore`) alongside the previous application artifact.
 - **Note on downgrading**:
+  - `python -m alembic downgrade 0005_notifications` is intentionally a non-destructive no-op that retains all department records.
   - `python -m alembic downgrade 0004_upload_records` drops the `notifications` table and its indexes (safe only if no post-upgrade notification/read-receipt data must be retained).
   - `python -m alembic downgrade 0003_revoked_tokens` drops **both** `notifications` and `upload_records` and their indexes (safe only if neither table's post-upgrade rows must be retained).
   - Never delete legacy upload files in `uploads/` during recovery.
@@ -202,9 +203,9 @@ SLA_WORKER_ENABLED=true python -m app.sla_worker
 
 ### D. Secure First-Admin & Department Bootstrap (After Migrations, Before Traffic)
 
-Run `python -m app.bootstrap` **after** `python -m alembic upgrade head` reaches revision `0005_notifications` and **before** exposing the site to users. Ensure `SECRET_KEY` is already injected into the shell environment.
+Run `python -m app.bootstrap` **after** `python -m alembic upgrade head` reaches revision `0006_seed_official_departments` and **before** exposing the site to users. Ensure `SECRET_KEY` is already injected into the shell environment.
 
-`app.bootstrap` enforces an explicit target (`--sqlite-path` or `--database-url`, never reading `DATABASE_URL`), accepts only SQLite or PostgreSQL dialects, verifies revision `0005_notifications` read-only, displays the target (PostgreSQL username visible, password and non-allowlisted query values masked), requires interactive `[y/N]` confirmation, collects admin passwords strictly via hidden `getpass` prompts (no `--password` flag), refuses duplicates/role escalation, and never runs on server startup. Use uppercase `[A-Z0-9_-]` department codes (for clean compatibility with broadcast scopes) and percent-encode reserved characters (`@`, `:`, `/`, `?`, `#`, `%`) in PostgreSQL DSN passwords.
+`app.bootstrap` enforces an explicit target (`--sqlite-path` or `--database-url`, never reading `DATABASE_URL`), accepts only SQLite or PostgreSQL dialects, verifies revision `0006_seed_official_departments` read-only, displays the target (PostgreSQL username visible, password and non-allowlisted query values masked), requires interactive `[y/N]` confirmation, collects admin passwords strictly via hidden `getpass` prompts (no `--password` flag), refuses duplicates/role escalation, and never runs on server startup. Use uppercase `[A-Z0-9_-]` department codes (for clean compatibility with broadcast scopes) and percent-encode reserved characters (`@`, `:`, `/`, `?`, `#`, `%`) in PostgreSQL DSN passwords.
 
 **SQLite example (single-instance deployment — Bash):**
 ```bash
@@ -355,7 +356,7 @@ RATE_LIMIT_WINDOW_SECONDS=60
 
 ### Free-Plan Limitations & Reset Behavior
 - **Shared 750 free instance hours/month** across free web services; idle services spin down after ~15 minutes and incur a ~30–60s cold-start wake-up.
-- **Ephemeral filesystem reset:** `/tmp/campus_fix_demo.db` and `/tmp/campus_fix_demo_uploads` are reset on every redeploy, restart, or instance recycle. On startup, `alembic upgrade head` ensures revision `0005_notifications`, and `backend/scripts/seed_public_demo.py` transactionally and idempotently reconciles fictional sample data without `drop_all()`/`create_all()`, hardcoded passwords, or broken upload references.
+- **Ephemeral filesystem reset:** `/tmp/campus_fix_demo.db` and `/tmp/campus_fix_demo_uploads` are reset on every redeploy, restart, or instance recycle. On startup, `alembic upgrade head` ensures revision `0006_seed_official_departments` (including the 8 canonical departments), and `backend/scripts/seed_public_demo.py` transactionally and idempotently reconciles fictional sample data without `drop_all()`/`create_all()`, hardcoded passwords, or broken upload references.
 - **Single worker (`--workers 1`):** Required for SQLite write safety and Render Free memory limits.
 - **Shared proxy IP rate limiting:** Because `TRUSTED_PROXY_IPS` is unset, all demo visitors share the proxy peer IP bucket (`RATE_LIMIT_LOGIN_MAX=20` per 60s).
 

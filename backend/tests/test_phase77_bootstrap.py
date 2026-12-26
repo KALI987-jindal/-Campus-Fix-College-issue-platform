@@ -116,7 +116,7 @@ def test_create_admin_without_department_and_login_works(tmp_path, monkeypatch, 
     assert secret_pw not in out.out
     assert secret_pw not in out.err
     assert "pbkdf2_sha256" not in out.out
-    assert "0005_notifications" in out.out
+    assert "0006_seed_official_departments" in out.out
 
     engine, session_factory = _open_scratch_session(db_path)
     try:
@@ -213,7 +213,9 @@ def test_create_admin_rejects_unknown_department(tmp_path, monkeypatch, capsys):
     try:
         with session_factory() as session:
             assert session.query(User).count() == 0
-            assert session.query(Department).count() == 0
+            # Only the 8 canonical departments from migration 0006 exist
+            assert session.query(Department).count() == 8
+            assert session.query(Department).filter_by(code="UNKNOWN").first() is None
     finally:
         engine.dispose()
 
@@ -533,9 +535,11 @@ def test_rejects_duplicate_and_invalid_departments(tmp_path, monkeypatch):
     try:
         with session_factory() as session:
             depts = session.query(Department).all()
-            assert len(depts) == 1
-            assert depts[0].name == "Civil Engineering"
-            assert depts[0].building_name == "Block C"
+            # 8 canonical departments from migration 0006 + seeded CE department
+            assert len(depts) == 9
+            ce_dept = session.query(Department).filter_by(code="CE").one()
+            assert ce_dept.name == "Civil Engineering"
+            assert ce_dept.building_name == "Block C"
     finally:
         engine.dispose()
 
@@ -728,7 +732,7 @@ def test_rejects_empty_unmigrated_and_outdated_revision_dbs(tmp_path, capsys):
     err = capsys.readouterr().err
     assert rc == 1
     assert "0004_upload_records" in err
-    assert "0005_notifications" in err
+    assert "0006_seed_official_departments" in err
 
 
 # 16. Declined confirmation aborts cleanly & demo-mode production DB guard
@@ -763,7 +767,9 @@ def test_declined_confirmation_and_demo_mode_guards(tmp_path, monkeypatch, capsy
     engine, session_factory = _open_scratch_session(db_path)
     try:
         with session_factory() as session:
-            assert session.query(Department).count() == 0
+            # Declined confirmation must leave only the 8 migrated departments
+            assert session.query(Department).count() == 8
+            assert session.query(Department).filter_by(code="CHEM").first() is None
     finally:
         engine.dispose()
 
@@ -846,7 +852,9 @@ def test_integrity_error_rollback_and_no_startup_integration(tmp_path, monkeypat
     engine, session_factory = _open_scratch_session(db_path)
     try:
         with session_factory() as session:
-            assert session.query(Department).count() == 0
+            # Rolled-back insert must leave only the 8 migrated departments
+            assert session.query(Department).count() == 8
+            assert session.query(Department).filter_by(code="RB").first() is None
     finally:
         engine.dispose()
 
@@ -1194,7 +1202,9 @@ def test_admin_rollback_sqlalchemy_sanitization_and_toctou_revision_check(tmp_pa
     try:
         with session_factory() as session:
             assert session.query(User).count() == 0
-            assert session.query(Department).count() == 0
+            # Rolled-back insert must leave only the 8 migrated departments
+            assert session.query(Department).count() == 8
+            assert session.query(Department).filter_by(code="RBD").first() is None
     finally:
         engine.dispose()
 
@@ -1226,7 +1236,7 @@ def test_mocked_postgresql_readonly_preflight_order_and_cleanup(monkeypatch):
             if "SET TRANSACTION READ ONLY" in sql:
                 return _FakeResult([])
             if "FROM alembic_version" in sql:
-                return _FakeResult([("0005_notifications",)])
+                return _FakeResult([("0006_seed_official_departments",)])
             if "FROM departments" in sql:
                 assert params == {"code": "CSE"}
                 return _FakeResult([("CSE", "Computer Science")])
@@ -1270,7 +1280,7 @@ def test_mocked_postgresql_readonly_preflight_order_and_cleanup(monkeypatch):
         target,
         department_code="CSE",
     )
-    assert rev == "0005_notifications"
+    assert rev == "0006_seed_official_departments"
     assert dept_display == "CSE — Computer Science"
     assert captured_kwargs.get("poolclass") is NullPool
     assert events[0] == "SET TRANSACTION READ ONLY"
@@ -1390,7 +1400,11 @@ def test_case_insensitive_legacy_duplicates_refused(tmp_path, monkeypatch):
     engine, session_factory = _open_scratch_session(db_path)
     try:
         with session_factory() as session:
-            assert session.query(Department).count() == 1
+            # 8 canonical departments from migration 0006 + legacy 'math' row
+            assert session.query(Department).count() == 9
+            assert session.query(Department).filter_by(code="MATH").first() is None
+            math_dept = session.query(Department).filter_by(code="math").one()
+            assert math_dept.name == "Legacy Math"
             user = session.query(User).one()
             assert user.role == "STUDENT"
             assert user.email == "Legacy@Campus.EDU"

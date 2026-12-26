@@ -334,15 +334,15 @@ def test_public_demo_seeder_idempotent_partial_recovery_rollback_and_no_broken_u
     _upgrade_temp_sqlite(db_path)
     db_url = f"sqlite:///{db_path.as_posix()}"
 
-    # 1. Partial state: pre-insert only 1 department (must NOT short-circuit full seed)
+    # 1. Partial state: simulate only 1 department present (must NOT short-circuit full seed)
     eng = create_engine(db_url)
     with sessionmaker(bind=eng)() as s:
-        s.add(Department(name="Engineering & Technology", code="ENG", building_name="Pre-existing"))
+        s.query(Department).filter(Department.code != "ENG").delete()
         s.commit()
     eng.dispose()
 
     stats_first = seed_public_demo.seed_public_demo_database(database_url=db_url)
-    assert stats_first["revision"] == "0005_notifications"
+    assert stats_first["revision"] == "0006_seed_official_departments"
     assert stats_first["departments_created"] == 7  # ENG already existed; 7 remaining inserted
     assert stats_first["users_created"] == 20
     assert stats_first["issues_created"] == 16
@@ -396,7 +396,8 @@ def test_public_demo_seeder_rolls_back_atomically_on_failure(tmp_path):
 
     eng = create_engine(db_url)
     with sessionmaker(bind=eng)() as s:
-        assert s.query(Department).count() == 0
+        # The 8 official departments from migration 0006 remain untouched; no seeder rows committed.
+        assert s.query(Department).count() == 8
         assert s.query(User).count() == 0
         assert s.query(Issue).count() == 0
         assert s.query(Suggestion).count() == 0
