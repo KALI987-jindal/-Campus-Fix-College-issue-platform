@@ -23,7 +23,11 @@ import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from app.config import is_public_demo_mode_enabled, validate_public_demo_configuration
+from app.config import (
+    get_public_demo_allowed_proxy_origins,
+    is_public_demo_mode_enabled,
+    validate_public_demo_configuration,
+)
 from app.database import get_db
 from app.main import app
 from app.models.department import Department
@@ -613,6 +617,152 @@ def test_public_demo_blocks_all_admin_mutations_and_keeps_reads(db, monkeypatch,
             assert db.query(User).count() == 6
             assert db.query(BroadcastNotice).filter(BroadcastNotice.id == notice.id).first().is_active is True
             assert db.query(BroadcastNotice).filter(BroadcastNotice.id == notice.id).first().title == "Seeded Notice"
+    finally:
+        app.dependency_overrides.clear()
+        reset_rate_limiter()
+
+
+NETLIFY_PROXY_ORIGIN = "https://campusfix-kali.netlify.app"
+
+
+@pytest.mark.parametrize(
+    "bad_proxy_origin",
+    [
+        "*",
+        "https://*.netlify.app",
+        "http://campusfix-kali.netlify.app",
+        "not-a-url",
+        "https://campusfix-kali.netlify.app/path",
+        "https://campusfix-kali.netlify.app?foo=bar",
+        "https://campusfix-kali.netlify.app#frag",
+        "https://user@campusfix-kali.netlify.app",
+        "https://campusfix-kali.netlify.app:443",
+        "https://campusfix-kali.netlify.app:8443",
+        "https://campusfix-kali.netlify.app:",
+        "https://sub.campusfix-kali.netlify.app",
+        "https://deploy-preview-1--campusfix-kali.netlify.app",
+        "https://evil.example",
+        "https://campusfix-kali.netlify.app,https://evil.example",
+    ],
+)
+def test_public_demo_proxy_origin_validation_rejects_unsafe_values(
+    monkeypatch, tmp_path, bad_proxy_origin
+):
+    db_path = tmp_path / "campus_fix_demo.db"
+    _set_valid_public_demo_env(monkeypatch, db_path)
+    monkeypatch.setenv("PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS", bad_proxy_origin)
+
+    with pytest.raises(RuntimeError, match="PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS"):
+        validate_public_demo_configuration()
+
+
+def test_public_demo_proxy_origin_allows_exact_netlify_origin_only(db, monkeypatch, tmp_path):
+    reset_rate_limiter()
+    db_path = tmp_path / "campus_fix_demo.db"
+    _set_valid_public_demo_env(monkeypatch, db_path)
+    monkeypatch.setenv("PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS", NETLIFY_PROXY_ORIGIN)
+    validate_public_demo_configuration()
+    assert get_public_demo_allowed_proxy_origins() == {NETLIFY_PROXY_ORIGIN}
+    _seed_minimal_six_users(db)
+
+    try:
+        with _make_demo_client(db) as c:
+            # Exact approved Netlify Origin succeeds with HttpOnly Secure SameSite=Lax cookies and no CORS wildcard
+            resp = c.post(
+                "/api/v1/auth/demo-login",
+                json={"role_key": "student"},
+                headers={"Origin": NETLIFY_PROXY_ORIGIN},
+            )
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["role"] == "STUDENT"
+            assert "access-control-allow-origin" not in {k.lower() for k in resp.headers.keys()}
+
+            joined_cookies = " | ".join(resp.headers.get_list("set-cookie")).lower()
+            assert "httponly" in joined_cookies
+            assert "secure" in joined_cookies
+            assert "samesite=lax" in joined_cookies
+
+            csrf_token = resp.json()["csrf_token"]
+            assert c.get("/api/v1/auth/me").status_code == 200
+
+            # CSRF still enforced on proxied unsafe calls
+            assert (
+                c.post("/api/v1/auth/logout", headers={"Origin": NETLIFY_PROXY_ORIGIN}).status_code
+                == 403
+            )
+            assert (
+                c.post(
+                    "/api/v1/auth/logout",
+                    headers={"Origin": NETLIFY_PROXY_ORIGIN, "X-CSRF-Token": csrf_token},
+                ).status_code
+                == 200
+            )
+
+            # Exact approved Referer (when Origin omitted) also succeeds
+            reset_rate_limiter()
+            ref_ok = c.post(
+                "/api/v1/auth/demo-login",
+                json={"role_key": "teacher"},
+                headers={"Referer": f"{NETLIFY_PROXY_ORIGIN}/index.html"},
+            )
+            assert ref_ok.status_code == 200
+
+            # Unlisted, HTTP, malformed, port-bearing, subdomain, foreign, and missing headers all fail closed (403)
+            reset_rate_limiter()
+            assert c.post("/api/v1/auth/demo-login", json={"role_key": "student"}).status_code == 403
+            for bad_hdrs in (
+                {"Origin": "http://campusfix-kali.netlify.app"},
+                {"Origin": "https://campusfix-kali.netlify.app:443"},
+                {"Origin": "https://campusfix-kali.netlify.app:8443"},
+                {"Origin": "https://sub.campusfix-kali.netlify.app"},
+                {"Origin": "https://deploy-preview-1--campusfix-kali.netlify.app"},
+                {"Origin": "https://evil.example"},
+                {"Origin": "null"},
+                {"Origin": "not-a-url"},
+                {"Referer": "http://campusfix-kali.netlify.app/index.html"},
+                {"Referer": "https://evil.example/index.html"},
+                {"Referer": "not-a-url"},
+            ):
+                bad_resp = c.post(
+                    "/api/v1/auth/demo-login",
+                    json={"role_key": "student"},
+                    headers=bad_hdrs,
+                )
+                assert bad_resp.status_code == 403, f"Expected 403 for {bad_hdrs}, got {bad_resp.status_code}"
+    finally:
+        app.dependency_overrides.clear()
+        reset_rate_limiter()
+
+
+def test_production_mode_ignores_public_demo_proxy_origins(db, monkeypatch):
+    reset_rate_limiter()
+    monkeypatch.setenv("PUBLIC_DEMO_MODE", "0")
+    monkeypatch.setenv("CAMPUS_FIX_DEMO", "0")
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("ALLOWED_HOSTS", "campusfix-backend-11kn.onrender.com")
+    monkeypatch.setenv("CORS_ALLOWED_ORIGINS", "https://campusfix-backend-11kn.onrender.com")
+    monkeypatch.setenv("PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS", NETLIFY_PROXY_ORIGIN)
+    _seed_minimal_six_users(db)
+
+    assert get_public_demo_allowed_proxy_origins() == set()
+
+    try:
+        with _make_demo_client(db, base_url="https://campusfix-backend-11kn.onrender.com") as c:
+            # Ignored by CSRF origin check in production when not in production CORS_ALLOWED_ORIGINS
+            login_resp = c.post(
+                "/api/v1/auth/login",
+                json={"email": "student.engg@college.edu", "password": "FixtureStrongPass#2026!"},
+                headers={"Origin": NETLIFY_PROXY_ORIGIN},
+            )
+            assert login_resp.status_code == 403
+
+            # Demo login remains strictly forbidden in production
+            demo_resp = c.post(
+                "/api/v1/auth/demo-login",
+                json={"role_key": "student"},
+                headers={"Origin": NETLIFY_PROXY_ORIGIN},
+            )
+            assert demo_resp.status_code == 403
     finally:
         app.dependency_overrides.clear()
         reset_rate_limiter()

@@ -14,6 +14,7 @@ from ..config import (
     get_cookie_samesite,
     get_allowed_hosts,
     get_cors_allowed_origins,
+    get_public_demo_allowed_proxy_origins,
     get_trusted_proxy_ips,
     is_cookie_secure,
     is_demo_mode_enabled,
@@ -204,22 +205,29 @@ def _ensure_public_demo_login_allowed(request: Request) -> None:
             detail="Demo login is restricted to the configured demo host.",
         )
 
+    proxy_origins = get_public_demo_allowed_proxy_origins()
     allowed_origins = set(get_cors_allowed_origins())
     if effective_scheme in ("http", "https"):
         allowed_origins.add(f"{effective_scheme}://{effective_host}".rstrip("/"))
+    allowed_origins.update(proxy_origins)
+
+    def _is_permitted_demo_origin(origin_value: str, parsed_url) -> bool:
+        if not origin_value or origin_value == "null":
+            return False
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+            return False
+        if origin_value not in allowed_origins:
+            return False
+        if (parsed_url.netloc or "").lower() == effective_host:
+            return True
+        return origin_value in proxy_origins
 
     origin_hdr = request.headers.get("origin")
     referer_hdr = request.headers.get("referer")
     if origin_hdr is not None:
         normalized_origin = origin_hdr.strip().rstrip("/")
         parsed_origin = urlparse(normalized_origin)
-        if (
-            not normalized_origin
-            or normalized_origin == "null"
-            or normalized_origin not in allowed_origins
-            or parsed_origin.scheme not in ("http", "https")
-            or (parsed_origin.netloc or "").lower() != effective_host
-        ):
+        if not _is_permitted_demo_origin(normalized_origin, parsed_origin):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Demo login requires a matching same-origin request.",
@@ -231,11 +239,7 @@ def _ensure_public_demo_login_allowed(request: Request) -> None:
             if parsed_ref.scheme in ("http", "https") and parsed_ref.netloc
             else ""
         )
-        if (
-            not ref_origin
-            or ref_origin not in allowed_origins
-            or (parsed_ref.netloc or "").lower() != effective_host
-        ):
+        if not _is_permitted_demo_origin(ref_origin, parsed_ref):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Demo login requires a matching same-origin request.",

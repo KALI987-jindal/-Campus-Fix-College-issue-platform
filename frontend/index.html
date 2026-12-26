@@ -371,11 +371,11 @@
               <span>Register Institutional Account</span>
             </button>
 
-            <!-- Separate Isolated Public Demo Sandbox Link (Hidden when already in demo mode) -->
-            <a href="https://campusfix-demo.onrender.com" id="exploreLiveDemoLink" class="saas-btn-demo-link" target="_blank" rel="noopener noreferrer">
+            <!-- Same-Page Isolated Public Demo Trigger (Shown only on hosts with configured separate demo backend) -->
+            <button type="button" id="startDemoBtn" class="saas-btn-demo-link u-hidden" data-auth-action="open-demo-modal">
               <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-              <span>Explore Live Demo</span>
-            </a>
+              <span>Start Demo</span>
+            </button>
           </form>
 
           <!-- Security Footnote -->
@@ -447,6 +447,65 @@
           <button type="submit" class="btn btn-primary saas-modal-btn-submit">Create Account</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ── 7. Same-Page Public Demo Role Selection Modal ───── -->
+  <div id="demoRoleModal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="demoRoleModalTitle">
+    <div class="saas-modal-box demo-modal-box">
+      <div class="modal-header saas-modal-header">
+        <div>
+          <h3 id="demoRoleModalTitle" class="modal-title saas-modal-title">
+            <svg class="ui-icon u-text-blue-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>Start Interactive Demo</span>
+          </h3>
+          <p class="demo-modal-subtitle">Choose a role to explore the isolated sandbox without leaving this site.</p>
+        </div>
+        <button class="close-btn" type="button" data-auth-action="close-demo-modal" aria-label="Close demo role selector">&times;</button>
+      </div>
+
+      <div class="public-demo-banner demo-modal-notice" role="status">
+        <svg class="ui-icon ui-icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span>Public Demo Sandbox — Fictional Data. Changes may reset.</span>
+      </div>
+
+      <div id="demoModalError" class="badge badge-sla-breached u-hidden saas-error-banner saas-error-banner--sm" role="alert"></div>
+      <div id="demoModalStatus" class="demo-modal-status u-hidden" role="status" aria-live="polite">
+        <span class="demo-spinner" aria-hidden="true"></span>
+        <span id="demoModalStatusText">Starting demo workspace… Free servers may take 30–60 seconds to wake up.</span>
+      </div>
+
+      <div class="demo-roles-grid" id="demoModalRoles">
+        <button type="button" class="demo-role-btn" data-demo-role="student">
+          <span class="demo-role-btn-title">Student</span>
+          <span class="demo-role-btn-desc">Report campus issues, upvote shared proposals, and track fixes.</span>
+        </button>
+        <button type="button" class="demo-role-btn" data-demo-role="teacher">
+          <span class="demo-role-btn-title">Teacher</span>
+          <span class="demo-role-btn-desc">Raise 15-min lecture-critical alerts and private faculty room tickets.</span>
+        </button>
+        <button type="button" class="demo-role-btn" data-demo-role="hod">
+          <span class="demo-role-btn-title">HOD</span>
+          <span class="demo-role-btn-desc">Oversee department queues and verify completed repair work.</span>
+        </button>
+        <button type="button" class="demo-role-btn" data-demo-role="supervisor">
+          <span class="demo-role-btn-title">Supervisor</span>
+          <span class="demo-role-btn-desc">Dispatch technicians by trade and monitor SLA compliance.</span>
+        </button>
+        <button type="button" class="demo-role-btn" data-demo-role="technician">
+          <span class="demo-role-btn-title">Technician</span>
+          <span class="demo-role-btn-desc">Work assigned field tasks, update status, and submit fix proof.</span>
+        </button>
+        <button type="button" class="demo-role-btn" data-demo-role="admin">
+          <span class="demo-role-btn-title">Admin</span>
+          <span class="demo-role-btn-desc">Explore executive KPIs, league tables, and read-only governance.</span>
+        </button>
+      </div>
+
+      <div class="modal-actions demo-modal-actions">
+        <span class="demo-modal-footnote">No password required · Isolated sample database</span>
+        <button type="button" class="btn btn-outline saas-modal-btn-cancel" data-auth-action="close-demo-modal">Cancel</button>
+      </div>
     </div>
   </div>
 

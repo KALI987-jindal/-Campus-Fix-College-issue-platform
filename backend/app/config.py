@@ -52,6 +52,54 @@ def is_public_demo_mode_enabled() -> bool:
     return _parse_bool_env("PUBLIC_DEMO_MODE", False)
 
 
+# Only exact approved HTTPS frontend proxy origins may talk to an isolated PUBLIC_DEMO_MODE backend
+# through a same-origin rewrite (e.g., Netlify /demo-api/* -> Render demo service).
+APPROVED_PUBLIC_DEMO_PROXY_ORIGINS = frozenset({"https://campusfix-kali.netlify.app"})
+
+
+def _normalize_exact_https_proxy_origin(raw_origin: str) -> str | None:
+    if not isinstance(raw_origin, str):
+        return None
+    cleaned = raw_origin.strip()
+    if cleaned.endswith("/"):
+        cleaned = cleaned[:-1]
+    if not cleaned or "*" in cleaned or ";" in cleaned or "," in cleaned:
+        return None
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        return None
+    parsed = urlparse(cleaned)
+    if parsed.scheme != "https":
+        return None
+    if not parsed.netloc or "@" in parsed.netloc or parsed.username is not None or parsed.password is not None:
+        return None
+    if parsed.path not in ("", "/") or parsed.params or parsed.query or parsed.fragment:
+        return None
+    if ":" in parsed.netloc or parsed.port is not None:
+        return None
+    normalized = f"https://{parsed.netloc.lower()}"
+    if normalized not in APPROVED_PUBLIC_DEMO_PROXY_ORIGINS:
+        return None
+    return normalized
+
+
+def get_public_demo_allowed_proxy_origins() -> set[str]:
+    """
+    Return exact approved HTTPS proxy origins permitted strictly when PUBLIC_DEMO_MODE=true.
+    Always returns an empty set outside isolated public demo mode (ignored in production and local modes).
+    """
+    if not is_public_demo_mode_enabled():
+        return set()
+    raw = os.getenv("PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS")
+    if not raw or not raw.strip():
+        return set()
+    allowed: set[str] = set()
+    for item in raw.split(","):
+        normalized = _normalize_exact_https_proxy_origin(item)
+        if normalized:
+            allowed.add(normalized)
+    return allowed
+
+
 def _contains_production_sqlite_filename(raw_db_name: str) -> bool:
     candidate = Path(raw_db_name)
     paths_to_check = [candidate]
@@ -197,6 +245,15 @@ def validate_public_demo_configuration() -> None:
         raise RuntimeError(
             "CRITICAL SAFETY ERROR: PUBLIC_DEMO_MODE requires COOKIE_SECURE=1."
         )
+
+    raw_proxy_origins = os.getenv("PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS")
+    if raw_proxy_origins is not None and raw_proxy_origins.strip():
+        for raw_item in raw_proxy_origins.split(","):
+            if _normalize_exact_https_proxy_origin(raw_item) is None:
+                raise RuntimeError(
+                    "CRITICAL SAFETY ERROR: PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS contains an invalid, "
+                    "non-HTTPS, wildcard, port-bearing, subdomain, or unapproved origin."
+                )
 
 
 def is_staff_self_registration_enabled() -> bool:

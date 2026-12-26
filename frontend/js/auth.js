@@ -182,6 +182,94 @@ function closeRegisterModal() {
   if (modal && modal.classList) modal.classList.remove("open");
 }
 
+let demoEscapeListenerBound = false;
+
+function handleDemoModalEscape(event) {
+  if (event && event.key === "Escape") {
+    closeDemoModal();
+    closeRegisterModal();
+  }
+}
+
+function openDemoModal() {
+  if (typeof document === "undefined") return;
+  const modal = document.getElementById("demoRoleModal");
+  const errorBox = document.getElementById("demoModalError");
+  const statusBox = document.getElementById("demoModalStatus");
+  if (errorBox && errorBox.classList) errorBox.classList.add("u-hidden");
+  if (statusBox && statusBox.classList) statusBox.classList.add("u-hidden");
+  setDemoRoleButtonsBusy(false);
+  if (modal && modal.classList) modal.classList.add("open");
+  if (!demoEscapeListenerBound && typeof document.addEventListener === "function") {
+    document.addEventListener("keydown", handleDemoModalEscape);
+    demoEscapeListenerBound = true;
+  }
+}
+
+function closeDemoModal() {
+  if (typeof document === "undefined") return;
+  const modal = document.getElementById("demoRoleModal");
+  if (modal && modal.classList) modal.classList.remove("open");
+  if (demoEscapeListenerBound && typeof document.removeEventListener === "function") {
+    document.removeEventListener("keydown", handleDemoModalEscape);
+    demoEscapeListenerBound = false;
+  }
+}
+
+function setDemoRoleButtonsBusy(busy, activeRoleKey = "") {
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
+  const buttons = document.querySelectorAll("[data-demo-role]");
+  buttons.forEach((btn) => {
+    btn.disabled = Boolean(busy);
+    if (btn.classList && typeof btn.classList.toggle === "function") {
+      btn.classList.toggle("is-loading", Boolean(busy && btn.getAttribute("data-demo-role") === activeRoleKey));
+    }
+  });
+}
+
+let demoLoginInFlight = false;
+
+async function startPublicDemoRole(roleKey) {
+  if (demoLoginInFlight) return;
+  const normalizedKey = String(roleKey || "").trim().toLowerCase();
+  if (!Object.prototype.hasOwnProperty.call(LOGIN_ROLE_CONFIG, normalizedKey)) {
+    console.warn("Unsupported demo role requested.");
+    return;
+  }
+
+  const errorBox = typeof document !== "undefined" ? document.getElementById("demoModalError") : null;
+  const statusBox = typeof document !== "undefined" ? document.getElementById("demoModalStatus") : null;
+  const statusText = typeof document !== "undefined" ? document.getElementById("demoModalStatusText") : null;
+  const cfg = LOGIN_ROLE_CONFIG[normalizedKey];
+
+  demoLoginInFlight = true;
+  if (errorBox && errorBox.classList) {
+    errorBox.classList.add("u-hidden");
+    errorBox.textContent = "";
+  }
+  if (statusText) {
+    statusText.textContent =
+      "Starting " + cfg.title + " demo workspace… Free demo servers may take 30–60 seconds to wake up.";
+  }
+  if (statusBox && statusBox.classList) statusBox.classList.remove("u-hidden");
+  setDemoRoleButtonsBusy(true, normalizedKey);
+
+  try {
+    const data = await ApiClient.demoLogin(normalizedKey);
+    redirectToDashboard(data.role);
+  } catch (err) {
+    if (statusBox && statusBox.classList) statusBox.classList.add("u-hidden");
+    if (errorBox && errorBox.classList) {
+      errorBox.textContent =
+        (err && err.message) || "Unable to start demo right now. Please try again in a moment.";
+      errorBox.classList.remove("u-hidden");
+    }
+    setDemoRoleButtonsBusy(false);
+  } finally {
+    demoLoginInFlight = false;
+  }
+}
+
 function bindLoginPageHandlers() {
   if (typeof document === "undefined" || loginPageHandlersBound) return;
   loginPageHandlersBound = true;
@@ -189,6 +277,18 @@ function bindLoginPageHandlers() {
   document.addEventListener("click", (event) => {
     const target = event && event.target;
     if (!target || typeof target.closest !== "function") return;
+
+    if (target.id === "demoRoleModal") {
+      closeDemoModal();
+      return;
+    }
+
+    const demoRoleBtn = target.closest("[data-demo-role]");
+    if (demoRoleBtn) {
+      const demoRoleKey = demoRoleBtn.getAttribute("data-demo-role");
+      if (demoRoleKey) startPublicDemoRole(demoRoleKey);
+      return;
+    }
 
     const roleCard = target.closest(".role-card[data-role-key]");
     if (roleCard) {
@@ -204,6 +304,10 @@ function bindLoginPageHandlers() {
       openRegisterModal();
     } else if (action === "close-register-modal") {
       closeRegisterModal();
+    } else if (action === "open-demo-modal") {
+      openDemoModal();
+    } else if (action === "close-demo-modal") {
+      closeDemoModal();
     } else if (action === "toggle-password") {
       togglePasswordVisibility();
     } else if (action === "execute-demo") {
@@ -224,7 +328,11 @@ function applyDemoModeUI(enabled, options = {}) {
   const demoChip = document.getElementById("demoPassChip");
   const demoHint = document.getElementById("demoPassHint");
   const publicBanner = document.getElementById("publicDemoNotice");
-  const exploreLink = document.getElementById("exploreLiveDemoLink");
+  const startDemoBtn = document.getElementById("startDemoBtn");
+  const hasSeparateDemo =
+    typeof ApiClient !== "undefined"
+    && typeof ApiClient.hasSeparateDemoBackend === "function"
+    && ApiClient.hasSeparateDemoBackend();
 
   if (demoBtn) {
     demoBtn.style.display = demoActive ? "flex" : "none";
@@ -239,8 +347,9 @@ function applyDemoModeUI(enabled, options = {}) {
   if (publicBanner && publicBanner.classList) {
     publicBanner.classList.toggle("u-hidden", !isPublicDemo);
   }
-  if (exploreLink && exploreLink.classList) {
-    exploreLink.classList.toggle("u-hidden", demoActive);
+  if (startDemoBtn && startDemoBtn.classList) {
+    startDemoBtn.classList.toggle("u-hidden", demoActive || !hasSeparateDemo);
+    startDemoBtn.disabled = demoActive || !hasSeparateDemo;
   }
   if (demoActive && document.getElementById("loginEmail")) {
     selectRole(currentSelectedRoleKey);
@@ -271,6 +380,16 @@ if (typeof document !== "undefined") {
       }
     }
 
+    // Surface clear notice if redirected back from an expired/reset demo session
+    const queryStr = (window.location && window.location.search) || "";
+    if (queryStr.includes("demo=expired")) {
+      const loginErrorBox = document.getElementById("loginError");
+      if (loginErrorBox) {
+        loginErrorBox.textContent = "Your demo session expired or the sandbox reset. Click Start Demo to choose a role again.";
+        loginErrorBox.style.display = "block";
+      }
+    }
+
     // Enforce registration role dropdown & demo UI policy (fails safely to STUDENT only, demo off)
     const roleSelect = document.getElementById("regRole");
     if (roleSelect) {
@@ -278,7 +397,7 @@ if (typeof document !== "undefined") {
     }
     if (typeof ApiClient.getRegistrationPolicy === "function") {
       try {
-        const policy = await ApiClient.getRegistrationPolicy();
+        const policy = await ApiClient.getRegistrationPolicy({ apiMode: "production" });
         if (policy && Array.isArray(policy.allowed_roles) && roleSelect) {
           populateRegistrationRoleDropdown(roleSelect, policy.allowed_roles);
         }
@@ -291,11 +410,11 @@ if (typeof document !== "undefined") {
       }
     }
 
-    // Populate academic department dropdowns if present
+    // Populate academic department dropdowns if present (always from production backend for normal registration)
     const deptSelect = document.getElementById("regDepartment");
     if (deptSelect) {
       try {
-        const depts = await ApiClient.getDepartments();
+        const depts = await ApiClient.getDepartments({ apiMode: "production" });
         populateDepartmentDropdown(deptSelect, depts);
       } catch (e) {
         console.error("Failed to load departments:", e);
@@ -424,6 +543,14 @@ function applyPublicDemoBanner(isPublicDemo) {
 }
 
 async function syncPublicDemoBanner() {
+  if (
+    typeof ApiClient !== "undefined"
+    && typeof ApiClient.isDemoSessionActive === "function"
+    && ApiClient.isDemoSessionActive()
+  ) {
+    applyPublicDemoBanner(true);
+    return true;
+  }
   if (typeof ApiClient === "undefined" || typeof ApiClient.getRegistrationPolicy !== "function") {
     applyPublicDemoBanner(false);
     return false;
@@ -480,6 +607,9 @@ if (typeof module !== "undefined" && module.exports) {
     togglePasswordVisibility,
     openRegisterModal,
     closeRegisterModal,
+    openDemoModal,
+    closeDemoModal,
+    startPublicDemoRole,
     bindLoginPageHandlers,
   };
 }

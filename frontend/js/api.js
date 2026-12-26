@@ -2,6 +2,9 @@
  * CampusFix Central API Client (HttpOnly Cookie Session + Double-Submit CSRF)
  */
 const DEFAULT_LOCAL_API_ORIGIN = "http://127.0.0.1:8000";
+const DEMO_SESSION_STORAGE_KEY = "campus_fix_demo_session";
+const DEMO_USER_STORAGE_KEY = "campus_fix_demo_user";
+const DEMO_LOGIN_TIMEOUT_MS = 45000;
 const SAFE_USER_DISPLAY_FIELDS = [
   "user_id",
   "id",
@@ -40,8 +43,63 @@ function normalizeConfiguredApiOrigin(rawOrigin, isHttpsPage) {
   return null;
 }
 
+function normalizeConfiguredDemoApiOrigin(rawOrigin, isHttpsPage) {
+  if (typeof rawOrigin !== "string") return null;
+  let trimmed = rawOrigin.trim().replace(/\/+$/, "");
+  if (trimmed.toLowerCase().endsWith("/api/v1")) {
+    trimmed = trimmed.slice(0, -"/api/v1".length);
+  }
+  if (!trimmed) return null;
+  if (isHttpsPage && /^http:\/\//i.test(trimmed)) {
+    return null;
+  }
+  // Allow either an explicit origin or a single-segment same-origin proxy path such as /demo-api
+  if (/^https?:\/\/[^/\s?#]+(?:\/demo-api)?$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
 class ApiClient {
-  static getApiOrigin() {
+  static _getSessionStorage() {
+    try {
+      return typeof sessionStorage !== "undefined" ? sessionStorage : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static hasSeparateDemoBackend() {
+    const loc = typeof window !== "undefined" && window.location ? window.location : null;
+    const isHttpsPage = Boolean(loc && loc.protocol === "https:");
+    const raw = typeof window !== "undefined" ? window.CAMPUSFIX_DEMO_API_BASE_URL : null;
+    return Boolean(normalizeConfiguredDemoApiOrigin(raw, isHttpsPage));
+  }
+
+  static isDemoSessionActive() {
+    const store = this._getSessionStorage();
+    if (!store || typeof store.getItem !== "function") return false;
+    try {
+      return store.getItem(DEMO_SESSION_STORAGE_KEY) === "1" && this.hasSeparateDemoBackend();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static setDemoSessionActive(active) {
+    const store = this._getSessionStorage();
+    if (!store) return;
+    try {
+      if (active) {
+        if (typeof store.setItem === "function") store.setItem(DEMO_SESSION_STORAGE_KEY, "1");
+      } else if (typeof store.removeItem === "function") {
+        store.removeItem(DEMO_SESSION_STORAGE_KEY);
+        store.removeItem(DEMO_USER_STORAGE_KEY);
+      }
+    } catch (_) {}
+  }
+
+  static getProductionApiOrigin() {
     const loc = typeof window !== "undefined" && window.location ? window.location : null;
     const isHttpsPage = Boolean(loc && loc.protocol === "https:");
 
@@ -78,6 +136,24 @@ class ApiClient {
     }
 
     return DEFAULT_LOCAL_API_ORIGIN;
+  }
+
+  static getDemoApiOrigin() {
+    const loc = typeof window !== "undefined" && window.location ? window.location : null;
+    const isHttpsPage = Boolean(loc && loc.protocol === "https:");
+    const raw = typeof window !== "undefined" ? window.CAMPUSFIX_DEMO_API_BASE_URL : null;
+    const validDemo = normalizeConfiguredDemoApiOrigin(raw, isHttpsPage);
+    if (validDemo) {
+      return validDemo;
+    }
+    return this.getProductionApiOrigin();
+  }
+
+  static getApiOrigin() {
+    if (this.isDemoSessionActive()) {
+      return this.getDemoApiOrigin();
+    }
+    return this.getProductionApiOrigin();
   }
 
   static getApiBaseUrl() {
@@ -380,6 +456,21 @@ class ApiClient {
   }
 
   static getUser() {
+    if (this.isDemoSessionActive()) {
+      const store = this._getSessionStorage();
+      const demoUserStr = store && typeof store.getItem === "function"
+        ? store.getItem(DEMO_USER_STORAGE_KEY)
+        : null;
+      if (!demoUserStr) return null;
+      try {
+        return JSON.parse(demoUserStr);
+      } catch (_) {
+        if (store && typeof store.removeItem === "function") {
+          store.removeItem(DEMO_USER_STORAGE_KEY);
+        }
+        return null;
+      }
+    }
     const userStr = localStorage.getItem("campus_fix_user");
     if (!userStr) return null;
     try {
@@ -391,8 +482,31 @@ class ApiClient {
   }
 
   static setUser(user) {
-    // Purge any legacy JWT key and persist strictly non-secret display metadata
+    // Purge any legacy JWT key and persist strictly non-secret display metadata.
+    // Demo tab sessions store user metadata in sessionStorage so they never overwrite
+    // a production tab's localStorage["campus_fix_user"] on the same origin.
     localStorage.removeItem("campus_fix_token");
+    if (this.isDemoSessionActive()) {
+      const store = this._getSessionStorage();
+      if (!store) return;
+      if (!user || typeof user !== "object") {
+        if (typeof store.removeItem === "function") store.removeItem(DEMO_USER_STORAGE_KEY);
+        return;
+      }
+      const safeDemoUser = {};
+      for (const field of SAFE_USER_DISPLAY_FIELDS) {
+        if (user[field] !== undefined) {
+          safeDemoUser[field] = user[field];
+        }
+      }
+      if (safeDemoUser.user_id === undefined && safeDemoUser.id !== undefined) {
+        safeDemoUser.user_id = safeDemoUser.id;
+      }
+      if (typeof store.setItem === "function") {
+        store.setItem(DEMO_USER_STORAGE_KEY, JSON.stringify(safeDemoUser));
+      }
+      return;
+    }
     if (!user || typeof user !== "object") {
       localStorage.removeItem("campus_fix_user");
       return;
@@ -410,10 +524,12 @@ class ApiClient {
   }
 
   static async logout() {
+    const wasDemo = this.isDemoSessionActive();
+    const targetBase = `${wasDemo ? this.getDemoApiOrigin() : this.getApiOrigin()}/api/v1`;
     try {
       const csrfToken = this.getCsrfToken();
       const headers = csrfToken ? { "X-CSRF-Token": csrfToken } : {};
-      await fetch(`${this.getApiBaseUrl()}/auth/logout`, {
+      await fetch(`${targetBase}/auth/logout`, {
         method: "POST",
         credentials: "include",
         headers,
@@ -421,8 +537,11 @@ class ApiClient {
     } finally {
       this.revokeProtectedBlobUrls();
       this.clearCsrfToken();
-      localStorage.removeItem("campus_fix_token");
-      localStorage.removeItem("campus_fix_user");
+      this.setDemoSessionActive(false);
+      if (!wasDemo) {
+        localStorage.removeItem("campus_fix_token");
+        localStorage.removeItem("campus_fix_user");
+      }
       if (typeof window !== "undefined" && window.location) {
         window.location.href = "index.html";
       }
@@ -441,15 +560,25 @@ class ApiClient {
   }
 
   static async request(endpoint, options = {}) {
-    const url = `${this.getApiBaseUrl()}${endpoint}`;
-    const method = String(options.method || "GET").toUpperCase();
+    const { apiMode = null, timeoutMs = 0, ...fetchOptions } = options || {};
+    let origin;
+    if (apiMode === "demo") {
+      origin = this.getDemoApiOrigin();
+    } else if (apiMode === "production") {
+      origin = this.getProductionApiOrigin();
+    } else {
+      origin = this.getApiOrigin();
+    }
+    const url = `${origin}/api/v1${endpoint}`;
+    const method = String(fetchOptions.method || "GET").toUpperCase();
     const normalizedEndpoint = String(endpoint || "").split("?")[0];
+    const requestIsDemo = apiMode === "demo" || (apiMode !== "production" && this.isDemoSessionActive());
 
     const headers = {
-      ...(options.headers || {})
+      ...(fetchOptions.headers || {})
     };
 
-    if (!(options.body instanceof FormData) && !headers["Content-Type"]) {
+    if (!(fetchOptions.body instanceof FormData) && !headers["Content-Type"]) {
       headers["Content-Type"] = "application/json";
     }
 
@@ -460,12 +589,18 @@ class ApiClient {
       }
     }
 
+    const controller =
+      timeoutMs > 0 && typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timeoutId =
+      controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
     try {
       const response = await fetch(url, {
-        ...options,
+        ...fetchOptions,
         method,
         headers,
         credentials: "include",
+        ...(controller ? { signal: controller.signal } : {}),
       });
 
       const data = await response.json().catch(() => ({}));
@@ -476,29 +611,68 @@ class ApiClient {
         }
         // Session expired, invalid, or revoked server-side
         this.clearCsrfToken();
-        localStorage.removeItem("campus_fix_token");
-        localStorage.removeItem("campus_fix_user");
-        if (!this._isLoginPath() && typeof window !== "undefined" && window.location) {
-          window.location.href = "index.html";
+        this.setDemoSessionActive(false);
+        if (!requestIsDemo) {
+          localStorage.removeItem("campus_fix_token");
+          localStorage.removeItem("campus_fix_user");
         }
-        throw new Error("Session expired. Please log in again.");
+        if (!this._isLoginPath() && typeof window !== "undefined" && window.location) {
+          window.location.href = requestIsDemo ? "index.html?demo=expired" : "index.html";
+        }
+        throw new Error(
+          requestIsDemo
+            ? "Demo session expired or the sandbox reset. Please click Start Demo to try again."
+            : "Session expired. Please log in again."
+        );
       }
 
       if (!response.ok) {
-        throw new Error(extractSafeErrorDetail(data, "Something went wrong with the request"));
+        throw new Error(
+          extractSafeErrorDetail(
+            data,
+            response.status === 429
+              ? "Too many requests. Please wait a minute and try again."
+              : "Something went wrong with the request"
+          )
+        );
       }
 
       return data;
     } catch (err) {
+      if (err && err.name === "AbortError") {
+        const timeoutErr = new Error(
+          requestIsDemo
+            ? "The demo server is taking longer than expected to wake up. Please try again in a moment."
+            : "Request timed out. Please try again."
+        );
+        console.error(`API Error [${endpoint}]:`, timeoutErr);
+        throw timeoutErr;
+      }
+      if (
+        requestIsDemo &&
+        err &&
+        (err.name === "TypeError" || /failed to fetch|networkerror/i.test(String(err.message || "")))
+      ) {
+        const netErr = new Error(
+          "Unable to reach the demo backend right now. It may be waking up or unavailable — please retry shortly."
+        );
+        console.error(`API Error [${endpoint}]:`, netErr);
+        throw netErr;
+      }
       console.error(`API Error [${endpoint}]:`, err);
       throw err;
+    } finally {
+      if (timeoutId !== null) clearTimeout(timeoutId);
     }
   }
 
   // Auth Endpoints
   static async login(email, password) {
+    // Always route normal credential login to the production/default backend and clear any prior demo tab state.
+    this.setDemoSessionActive(false);
     const data = await this.request("/auth/login", {
       method: "POST",
+      apiMode: "production",
       body: JSON.stringify({ email, password })
     });
     this._csrfToken = (data && data.csrf_token) || this._readCsrfCookie() || null;
@@ -507,18 +681,35 @@ class ApiClient {
   }
 
   static async demoLogin(roleKey) {
-    const data = await this.request("/auth/demo-login", {
-      method: "POST",
-      body: JSON.stringify({ role_key: roleKey })
-    });
-    this._csrfToken = (data && data.csrf_token) || this._readCsrfCookie() || null;
-    this.setUser(data);
-    return data;
+    const useSeparateDemo = this.hasSeparateDemoBackend();
+    this.clearCsrfToken();
+    try {
+      const data = await this.request("/auth/demo-login", {
+        method: "POST",
+        apiMode: useSeparateDemo ? "demo" : "production",
+        timeoutMs: DEMO_LOGIN_TIMEOUT_MS,
+        body: JSON.stringify({ role_key: roleKey })
+      });
+      this._csrfToken = (data && data.csrf_token) || this._readCsrfCookie() || null;
+      if (useSeparateDemo) {
+        this.setDemoSessionActive(true);
+      }
+      this.setUser(data);
+      return data;
+    } catch (err) {
+      if (useSeparateDemo) {
+        this.setDemoSessionActive(false);
+      }
+      throw err;
+    }
   }
 
   static async register(userData) {
+    // Always route normal registration to the production/default backend and clear any prior demo tab state.
+    this.setDemoSessionActive(false);
     const data = await this.request("/auth/register", {
       method: "POST",
+      apiMode: "production",
       body: JSON.stringify(userData)
     });
     this._csrfToken = (data && data.csrf_token) || this._readCsrfCookie() || null;
@@ -548,13 +739,13 @@ class ApiClient {
     });
   }
 
-  static async getRegistrationPolicy() {
-    return this.request("/auth/registration-policy");
+  static async getRegistrationPolicy(options = {}) {
+    return this.request("/auth/registration-policy", options);
   }
 
   // Departments
-  static async getDepartments() {
-    return this.request("/departments");
+  static async getDepartments(options = {}) {
+    return this.request("/departments", options);
   }
 
   static async getDepartmentStats(deptId) {

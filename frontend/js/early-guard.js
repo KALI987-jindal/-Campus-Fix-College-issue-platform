@@ -5,7 +5,8 @@
  */
 function runEarlyRoleGuard(doc = typeof document !== "undefined" ? document : null,
                             win = typeof window !== "undefined" ? window : null,
-                            storage = typeof localStorage !== "undefined" ? localStorage : null) {
+                            storage = typeof localStorage !== "undefined" ? localStorage : null,
+                            sessStorage = typeof sessionStorage !== "undefined" ? sessionStorage : null) {
   if (!doc || !win || !storage) return false;
 
   try {
@@ -21,7 +22,24 @@ function runEarlyRoleGuard(doc = typeof document !== "undefined" ? document : nu
       .map((r) => r.trim().toUpperCase())
       .filter(Boolean);
 
-    const userStr = storage.getItem("campus_fix_user");
+    const activeSess = sessStorage || (win && win.sessionStorage ? win.sessionStorage : null);
+    let userStr = null;
+    let isDemoTab = false;
+    try {
+      isDemoTab = Boolean(
+        activeSess
+        && typeof activeSess.getItem === "function"
+        && activeSess.getItem("campus_fix_demo_session") === "1"
+      );
+      if (isDemoTab) {
+        userStr = activeSess.getItem("campus_fix_demo_user");
+      }
+    } catch (_) {
+      isDemoTab = false;
+    }
+    if (!isDemoTab) {
+      userStr = storage.getItem("campus_fix_user");
+    }
     const user = userStr ? JSON.parse(userStr) : null;
     if (!user || allowedRoles.length === 0) {
       win.location.replace("index.html");

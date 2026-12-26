@@ -279,11 +279,35 @@ python -m app.bootstrap create-admin `
 CampusFix supports a **separate, isolated public demo deployment** using `PUBLIC_DEMO_MODE=true`. Never enable `PUBLIC_DEMO_MODE` or `CAMPUS_FIX_DEMO` on the production backend service (`https://campusfix-backend-11kn.onrender.com`).
 
 ### Production vs. Demo Isolation Guarantees
-- **Separate Render Web Service:** e.g., `https://campusfix-demo.onrender.com` (frontend and API served from the **same origin** via `SERVE_FRONTEND_STATIC=true`, avoiding cross-site third-party cookie blocking).
+- **Separate Render Web Service:** e.g., `https://campusfix-demo.onrender.com` (serves standalone HTML/API same-origin via `SERVE_FRONTEND_STATIC=true`, AND serves the Netlify same-page demo via `frontend/_redirects`).
+- **Netlify Same-Page Proxy (`frontend/_redirects`):**
+  ```text
+  /demo-api/*  https://campusfix-demo.onrender.com/:splat  200
+  ```
+  - Set Netlify's **Publish Directory** to `frontend` so `frontend/_redirects` deploys at site root.
+  - Clicking **Start Demo** on `https://campusfix-kali.netlify.app` opens a same-page 6-role modal (`#demoRoleModal`) without leaving Netlify or opening a new tab.
+  - `frontend/js/config.js` sets `window.CAMPUSFIX_API_BASE_URL = "https://campusfix-backend-11kn.onrender.com"` (production, unchanged) and `window.CAMPUSFIX_DEMO_API_BASE_URL = "https://campusfix-kali.netlify.app/demo-api"` (demo proxy) **only** on `campusfix-kali.netlify.app`. On all other hosts, `#startDemoBtn` stays hidden.
+  - Demo API routing (`campus_fix_demo_session`) and demo user display metadata (`campus_fix_demo_user`) are strictly **tab-scoped in `sessionStorage`** so they never contaminate `localStorage["campus_fix_user"]` in a simultaneous production tab. Normal Login and Register always pass `apiMode: "production"` and clear demo tab state; logout and `401` expiry also clear demo tab state without wiping production tab metadata.
+  - Proxied demo cookies (`HttpOnly`, `Secure`, `SameSite=Lax`) stay **first-party** on `https://campusfix-kali.netlify.app`, avoiding cross-site third-party cookie blocking and keeping `campus_fix_csrf` readable by `document.cookie`.
 - **Zero Production Database or Redis Access:** Uses an isolated ephemeral SQLite file (`sqlite:////tmp/campus_fix_demo.db`) and isolated uploads directory (`UPLOAD_DIR=/tmp/campus_fix_demo_uploads`). Startup fails closed if `DATABASE_URL` is non-SQLite, targets `campus_fix.db`, or sets `REDIS_URL` / `RATE_LIMIT_BACKEND=redis`.
-- **Fail-Closed Startup Validation:** Rejects `PUBLIC_DEMO_MODE=true` if `ENVIRONMENT` is `production`/`prod`/blank, `CAMPUS_FIX_DEMO=1` is also set, `SECRET_KEY` is under 32 bytes, `ALLOWED_HOSTS` is missing or contains `*`, `CORS_ALLOWED_ORIGINS` is missing/empty/malformed/contains `*`/mismatches `ALLOWED_HOSTS`, `COOKIE_SAMESITE` is not `lax` (rejects `none` and `strict`), `COOKIE_SECURE` is disabled, `ALLOW_STAFF_SELF_REGISTRATION=1`, or `ALLOW_NON_BROWSER_BEARER_TOKEN=1`.
-- **Production Frontend Targeting:** `frontend/js/config.js` points to `https://campusfix-backend-11kn.onrender.com` **only** when served from `campusfix-kali.netlify.app`. On `campusfix-demo.onrender.com`, API calls automatically stay same-origin.
+- **Fail-Closed Startup Validation:** Rejects `PUBLIC_DEMO_MODE=true` if `ENVIRONMENT` is `production`/`prod`/blank, `CAMPUS_FIX_DEMO=1` is also set, `SECRET_KEY` is under 32 bytes, `ALLOWED_HOSTS` is missing or contains `*`, `CORS_ALLOWED_ORIGINS` is missing/empty/malformed/contains `*`/mismatches `ALLOWED_HOSTS`, `COOKIE_SAMESITE` is not `lax` (rejects `none` and `strict`), `COOKIE_SECURE` is disabled, `ALLOW_STAFF_SELF_REGISTRATION=1`, `ALLOW_NON_BROWSER_BEARER_TOKEN=1`, or `PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS` contains any value other than exact approved HTTPS origin `https://campusfix-kali.netlify.app` (no wildcards, HTTP, ports, subdomains, or paths).
 - **Unchanged Local Demo Mode:** Local `CAMPUS_FIX_DEMO=1` loopback-only checks remain strictly untouched and mutually exclusive with `PUBLIC_DEMO_MODE=true`.
+
+### Environment Variable Separation (Production vs. Demo Render Services)
+
+| Setting | Production Render Service (`campusfix-backend-11kn.onrender.com`) | Isolated Demo Render Service (`campusfix-demo.onrender.com`) |
+| :--- | :--- | :--- |
+| `ENVIRONMENT` | `production` | `demo` |
+| `PUBLIC_DEMO_MODE` | `0` (unset/disabled) | `true` |
+| `CAMPUS_FIX_DEMO` | `0` | `0` |
+| `PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS` | **Leave unset** (ignored in production) | `https://campusfix-kali.netlify.app` |
+| `DATABASE_URL` | Render PostgreSQL (`postgresql+psycopg://...`) | `sqlite:////tmp/campus_fix_demo.db` |
+| `SECRET_KEY` | Production secret (≥32 bytes) | **Separate unique secret** (≥32 bytes) |
+| `ALLOWED_HOSTS` | `campusfix-backend-11kn.onrender.com` (or unset) | `campusfix-demo.onrender.com` |
+| `CORS_ALLOWED_ORIGINS` | `https://campusfix-kali.netlify.app` | `https://campusfix-demo.onrender.com` |
+| `COOKIE_SECURE` / `COOKIE_SAMESITE` | `1` / `none` (cross-origin Netlify ↔ Render) | `1` / `lax` (first-party via Netlify proxy / same-origin) |
+| `SERVE_FRONTEND_STATIC` | `0` | `true` |
+| `RATE_LIMIT_BACKEND` | `redis` (with `REDIS_URL`) | `memory` (**no** `REDIS_URL`) |
 
 ### Exact Render Free Web Service Setup
 
@@ -319,6 +343,7 @@ UPLOAD_DIR=/tmp/campus_fix_demo_uploads
 SECRET_KEY=<generate-new-unique-64-char-hex-secret>
 ALLOWED_HOSTS=campusfix-demo.onrender.com
 CORS_ALLOWED_ORIGINS=https://campusfix-demo.onrender.com
+PUBLIC_DEMO_ALLOWED_PROXY_ORIGINS=https://campusfix-kali.netlify.app
 COOKIE_SECURE=1
 COOKIE_SAMESITE=lax
 RATE_LIMIT_BACKEND=memory

@@ -26,6 +26,7 @@ from .config import (
     get_cors_allowed_origins,
     get_csp_report_only_policy,
     get_hsts_max_age,
+    get_public_demo_allowed_proxy_origins,
     get_trusted_proxy_ips,
     has_explicit_allowed_hosts,
     is_api_docs_enabled,
@@ -184,6 +185,8 @@ def _allowed_origins_for_request(
     # Only include the request's self-origin if the resolved host is explicitly trusted
     if effective_scheme in ("http", "https") and effective_host and effective_host in get_allowed_hosts():
         allowed.add(f"{effective_scheme}://{effective_host}".rstrip("/"))
+    # Strictly scoped to PUBLIC_DEMO_MODE=true; always empty in production and local modes.
+    allowed.update(get_public_demo_allowed_proxy_origins())
     return allowed
 
 

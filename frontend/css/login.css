@@ -1241,3 +1241,152 @@ body {
   border-color: rgba(96, 165, 250, 0.55);
   color: #BFDBFE;
 }
+
+/* ── 11. Same-Page Demo Role-Selection Modal ──────────── */
+.demo-modal-box {
+  max-width: 640px;
+}
+
+.demo-modal-subtitle {
+  margin: 0.25rem 0 0;
+  font-size: 0.82rem;
+  color: var(--slate-500);
+}
+
+.demo-modal-notice {
+  margin-bottom: 1rem;
+}
+
+.demo-modal-status {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.95rem;
+  border-radius: 8px;
+  background: var(--blue-50);
+  border: 1px solid #BFDBFE;
+  color: var(--blue-700);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.demo-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(29, 78, 216, 0.25);
+  border-top-color: var(--blue-700);
+  border-radius: 9999px;
+  animation: demoSpin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes demoSpin {
+  to { transform: rotate(360deg); }
+}
+
+.demo-roles-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+@media (max-width: 560px) {
+  .demo-roles-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.demo-role-btn {
+  text-align: left;
+  background: #FFFFFF;
+  border: 1px solid var(--slate-200);
+  border-radius: 10px;
+  padding: 0.85rem 0.95rem;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  transition: all 0.15s ease;
+  font-family: var(--font-sans);
+}
+
+.demo-role-btn:hover:not(:disabled) {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px -6px rgba(37, 99, 235, 0.22);
+}
+
+.demo-role-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.demo-role-btn.is-loading {
+  border-color: var(--blue-600);
+  background: var(--blue-50);
+}
+
+.demo-role-btn-title {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--navy-900);
+}
+
+.demo-role-btn-desc {
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--slate-600);
+}
+
+.demo-modal-actions {
+  margin-top: 1.15rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--slate-200);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.demo-modal-footnote {
+  font-size: 0.74rem;
+  color: var(--slate-500);
+}
+
+[data-theme="dark"] .demo-modal-subtitle,
+[data-theme="dark"] .demo-modal-footnote,
+[data-theme="dark"] .demo-role-btn-desc {
+  color: var(--text-light);
+}
+
+[data-theme="dark"] .demo-modal-status {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93C5FD;
+}
+
+[data-theme="dark"] .demo-spinner {
+  border-color: rgba(147, 197, 253, 0.25);
+  border-top-color: #93C5FD;
+}
+
+[data-theme="dark"] .demo-role-btn {
+  background: var(--surface-low);
+  border-color: var(--border);
+}
+
+[data-theme="dark"] .demo-role-btn:hover:not(:disabled),
+[data-theme="dark"] .demo-role-btn.is-loading {
+  background: rgba(59, 130, 246, 0.14);
+  border-color: var(--accent-blue);
+}
+
+[data-theme="dark"] .demo-role-btn-title {
+  color: var(--text-main);
+}
+
+[data-theme="dark"] .demo-modal-actions {
+  border-color: var(--border);
+}
